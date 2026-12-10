@@ -367,19 +367,28 @@ def api_sqz_direction_paired(
     path: Path = Path('/root/bot_sqz_forward_paired/direction/status.json'),
     *, now_ms: int | None = None,
 ) -> dict[str, Any]:
-    return _api_sqz_paired(path, now_ms, 'sqz-direction-paired-paper-v1')
+    return _api_paired_study(path, now_ms, 'sqz-direction-paired-paper-v1')
 
 
 def api_sqz_edge_paired(
     path: Path = Path('/root/bot_sqz_edge_paired/data/status.json'),
     *, now_ms: int | None = None,
 ) -> dict[str, Any]:
-    return _api_sqz_paired(path, now_ms, 'sqz-edge-paired-paper-v1')
+    return _api_paired_study(path, now_ms, 'sqz-edge-paired-paper-v1')
 
 
-def _api_sqz_paired(path: Path, now_ms: int | None, study: str) -> dict[str, Any]:
+def api_sweep_structure_shadow(
+    path: Path = Path('/root/bot_sweep_structure/data/status.json'),
+    *, now_ms: int | None = None,
+) -> dict[str, Any]:
+    return _api_paired_study(path, now_ms, 'sweep-structure-shadow-v1', 'SHADOW')
+
+
+def _api_paired_study(
+    path: Path, now_ms: int | None, study: str, mode: str = 'LOCAL_PAPER_ONLY',
+) -> dict[str, Any]:
     fixed = {'study': study, 'cohort': '2026-12-10-' + study,
-             'order_capability': False, 'mode': 'LOCAL_PAPER_ONLY', 'combined_with_main_balance': False,
+             'order_capability': False, 'mode': mode, 'combined_with_main_balance': False,
              'automatic_promotion': False}
     try:
         with path.open('rb') as saved:
@@ -413,6 +422,13 @@ def _api_sqz_paired(path: Path, now_ms: int | None, study: str) -> dict[str, Any
                 or not math.isclose(avoided-missed, delta, abs_tol=1e-8)
                 or (counts['closed_pairs'] == 0 and any((control, aligned, delta, avoided, missed)))):
             raise ValueError('PNL_MISMATCH')
+        if mode == 'SHADOW':
+            stress = data['stress10']
+            b, a, change = (stress[k] for k in ('control_net_usdt', 'aligned_net_usdt', 'delta_usdt'))
+            if (not all(type(v) in (int, float) and math.isfinite(v) for v in (b, a, change))
+                    or not math.isclose(a-b, change, abs_tol=1e-8)
+                    or (counts['closed_pairs'] == 0 and any((b, a, change)))):
+                raise ValueError('INVALID_COST_STRESS')
         data['age_seconds'] = max(0, (now-generated)/1000)
         if data['age_seconds'] > 900:
             data['health'] = 'STALE'

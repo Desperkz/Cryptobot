@@ -32,6 +32,8 @@ scripts/sqz-edge-paired-paper.service text eol=lf
 scripts/sqz-edge-paired-paper.timer text eol=lf
 scripts/mainnet-paper-coverage-maintenance.service text eol=lf
 scripts/mainnet-paper-coverage-maintenance.timer text eol=lf
+scripts/sweep-structure-shadow.service text eol=lf
+scripts/sweep-structure-shadow.timer text eol=lf
 
 *.bat text eol=crlf
 *.cmd text eol=crlf

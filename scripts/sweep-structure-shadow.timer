@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the separate V4 sweep structure Shadow test
+
+[Timer]
+OnActiveSec=3
+OnUnitInactiveSec=45
+AccuracySec=2
+
+[Install]
+WantedBy=timers.target

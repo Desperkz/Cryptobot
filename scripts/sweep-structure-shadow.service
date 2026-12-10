@@ -1,0 +1,25 @@
+[Unit]
+Description=Matched Shadow test of the V4 sweep confirmation
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/bot_sweep_structure/code
+Environment=PYTHONPATH=/root/bot_sweep_structure/code/src
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m trading_bot.research.sweep_structure_shadow --data-dir /root/bot_sweep_structure/data
+TimeoutStartSec=45
+Nice=19
+CPUQuota=5%
+MemoryHigh=32M
+MemoryMax=64M
+MemorySwapMax=8M
+TasksMax=4
+UMask=0077
+NoNewPrivileges=true
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=/root/bot_sweep_structure/data /root/bot_diversified_v3/data /root/bot_research_storage/archives
+ReadOnlyPaths=/root/bot_diversified_v3/data/shadow.sqlite3 /root/bot_diversified_v3/data/status.json /root/bot_research_storage/archives/bot_diversified_v3.sqlite3
