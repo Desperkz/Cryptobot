@@ -26,7 +26,7 @@ from paper_pilots_api import api_paper_pilots, api_runner_comparison, api_divers
 from range_profit_protection_api import api_range_profit_protection_shadow
 from diversified_v4_review_api import api_diversified_v4_review
 from vwap_exit_review_api import api_vwap_exit_review
-from paper_pilots_api import api_sqz_entry_quality_v2, api_sqz_direction_paired
+from paper_pilots_api import api_sqz_entry_quality_v2, api_sqz_direction_paired, api_sqz_edge_paired
 
 HOST = os.getenv("BOT_CONTROL_HOST", "127.0.0.1")
 PORT = int(os.getenv("BOT_CONTROL_PORT", "8890"))
@@ -3690,6 +3690,7 @@ ROUTES = {
     "/sqz-entry-quality-shadow": api_sqz_entry_quality_shadow,
     "/sqz-entry-quality-v2": api_sqz_entry_quality_v2,
     "/sqz-direction-paired-paper": api_sqz_direction_paired,
+    "/sqz-edge-paired-paper": api_sqz_edge_paired,
     "/funding-carry-shadow": api_funding_carry_shadow,
     "/research-storage": api_research_storage,
     "/diversified-shadow": api_diversified_shadow,

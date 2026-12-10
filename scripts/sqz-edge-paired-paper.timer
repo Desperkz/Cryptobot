@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect the SQZ 4H comparison on main bot paper entries
+
+[Timer]
+OnActiveSec=3
+OnUnitInactiveSec=45
+AccuracySec=2
+
+[Install]
+WantedBy=timers.target

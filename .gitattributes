@@ -28,6 +28,8 @@ docs/research/vwap_entry_20261127/*.json text eol=lf
 docs/research/vwap_entry_20261127/*.zip binary
 scripts/sqz-forward-paired@.service text eol=lf
 scripts/sqz-forward-paired@.timer text eol=lf
+scripts/sqz-edge-paired-paper.service text eol=lf
+scripts/sqz-edge-paired-paper.timer text eol=lf
 scripts/mainnet-paper-coverage-maintenance.service text eol=lf
 scripts/mainnet-paper-coverage-maintenance.timer text eol=lf
 

@@ -1,0 +1,27 @@
+[Unit]
+Description=SQZ 4H filter comparison on main bot paper entries
+After=trading-bot-v2-1.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/bot_sqz_edge_paired/code
+Environment=PYTHONPATH=/root/bot_sqz_edge_paired/code/src
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m trading_bot.research.sqz_edge_paired_paper --source-db /root/bot_v2_1/data/trading_bot_v2_1.sqlite3 --data-dir /root/bot_sqz_edge_paired/data
+Nice=19
+CPUQuota=5%
+MemoryHigh=32M
+MemoryMax=64M
+MemorySwapMax=16M
+TasksMax=4
+TimeoutStartSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/root/bot_sqz_edge_paired/data /root/bot_v2_1/data
+ReadOnlyPaths=/root/bot_v2_1/data/trading_bot_v2_1.sqlite3

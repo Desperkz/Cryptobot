@@ -367,7 +367,18 @@ def api_sqz_direction_paired(
     path: Path = Path('/root/bot_sqz_forward_paired/direction/status.json'),
     *, now_ms: int | None = None,
 ) -> dict[str, Any]:
-    fixed = {'study': 'sqz-direction-paired-paper-v1', 'cohort': '2026-12-10-sqz-direction-paired-paper-v1',
+    return _api_sqz_paired(path, now_ms, 'sqz-direction-paired-paper-v1')
+
+
+def api_sqz_edge_paired(
+    path: Path = Path('/root/bot_sqz_edge_paired/data/status.json'),
+    *, now_ms: int | None = None,
+) -> dict[str, Any]:
+    return _api_sqz_paired(path, now_ms, 'sqz-edge-paired-paper-v1')
+
+
+def _api_sqz_paired(path: Path, now_ms: int | None, study: str) -> dict[str, Any]:
+    fixed = {'study': study, 'cohort': '2026-12-10-' + study,
              'order_capability': False, 'mode': 'LOCAL_PAPER_ONLY', 'combined_with_main_balance': False,
              'automatic_promotion': False}
     try:
