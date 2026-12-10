@@ -116,6 +116,8 @@ def install():
             fixtures += 1
         assert fixtures >= 3
     before_old = old_quality_receipt()
+    old_enabled = subprocess.run(['systemctl', 'is-enabled', OLD_TIMER],
+                                 capture_output=True, timeout=15).returncode == 0
     systemctl('stop', OLD_TIMER, 'sqz-entry-quality-shadow.service')
     final_old = old_quality_receipt()
     if final_old != before_old:
@@ -156,6 +158,8 @@ def install():
                 raise ValueError('PAIRED_STATUS_ENDPOINT_UNAVAILABLE: '+kind)
         systemctl('enable','--now','mainnet-paper-coverage-maintenance.timer')
         assert core() == before
+        if old_enabled:
+            systemctl('disable', OLD_TIMER)
         report = {'passed': True, 'timers': timers, 'source_health': health, 'source_fixture_h1_checks': fixtures,
                   'old_quality': final_old, 'protected_services': before, 'hashes': hashes,
                   'staged': {kind: {k: v for k, v in d.items() if k in
@@ -170,7 +174,10 @@ def install():
             systemctl('restart','bot-control-v2-1')
         for timer in timers:
             systemctl('disable','--now',timer)
-        systemctl('start',OLD_TIMER)
+        if old_enabled:
+            systemctl('enable','--now',OLD_TIMER)
+        else:
+            systemctl('start',OLD_TIMER)
         raise
 
 
