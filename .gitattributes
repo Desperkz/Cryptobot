@@ -26,6 +26,10 @@ docs/research/vwap_exits_20261122/*.json text eol=lf
 docs/research/vwap_exits_20261122/*.gz -text
 docs/research/vwap_entry_20261127/*.json text eol=lf
 docs/research/vwap_entry_20261127/*.zip binary
+scripts/sqz-forward-paired@.service text eol=lf
+scripts/sqz-forward-paired@.timer text eol=lf
+scripts/mainnet-paper-coverage-maintenance.service text eol=lf
+scripts/mainnet-paper-coverage-maintenance.timer text eol=lf
 
 *.bat text eol=crlf
 *.cmd text eol=crlf

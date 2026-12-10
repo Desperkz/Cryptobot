@@ -289,9 +289,11 @@ def api_breakout_recheck_shadow(
 def api_sqz_entry_quality_shadow(
     path: Path = Path('/root/bot_sqz_entry_quality_shadow/data/status.json'),
     *, now_ms: int | None = None,
+    study: str = 'sqz-entry-quality-shadow-v1',
+    cohort: str = '2026-11-09-sqz-entry-quality-v1',
 ) -> dict[str, Any]:
     """Bounded saved-status reader for the separate future-only quality study."""
-    unavailable = {'health': 'UNAVAILABLE', 'study': 'sqz-entry-quality-shadow-v1',
+    unavailable = {'health': 'UNAVAILABLE', 'study': study,
                    'mode': 'SHADOW', 'order_capability': False}
     try:
         with path.open('rb') as saved:
@@ -301,7 +303,7 @@ def api_sqz_entry_quality_shadow(
         data = _strict_json(raw)
         if (not isinstance(data, dict) or data.get('study') != unavailable['study']
                 or data.get('mode') != 'SHADOW' or data.get('order_capability') is not False
-                or data.get('cohort') != '2026-11-09-sqz-entry-quality-v1'
+                or data.get('cohort') != cohort
                 or data.get('health') not in ('OK', 'DEGRADED')):
             raise ValueError('UNEXPECTED_STUDY')
         finite = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and _number(x) is not None
@@ -353,6 +355,59 @@ def api_sqz_entry_quality_shadow(
         return data
     except (OSError, ValueError, TypeError, OverflowError, RecursionError) as exc:
         return {**unavailable, 'source_error': type(exc).__name__}
+
+
+def api_sqz_entry_quality_v2() -> dict[str, Any]:
+    return api_sqz_entry_quality_shadow(
+        Path('/root/bot_sqz_forward_paired/quality/status.json'),
+        study='sqz-entry-quality-shadow-v2', cohort='2026-12-10-sqz-entry-quality-v2')
+
+
+def api_sqz_direction_paired(
+    path: Path = Path('/root/bot_sqz_forward_paired/direction/status.json'),
+    *, now_ms: int | None = None,
+) -> dict[str, Any]:
+    fixed = {'study': 'sqz-direction-paired-paper-v1', 'cohort': '2026-12-10-sqz-direction-paired-paper-v1',
+             'order_capability': False, 'mode': 'LOCAL_PAPER_ONLY', 'combined_with_main_balance': False,
+             'automatic_promotion': False}
+    try:
+        with path.open('rb') as saved:
+            raw = saved.read(64 * 1024 + 1)
+        if len(raw) > 64 * 1024:
+            raise ValueError('OVERSIZED_STATUS')
+        data = _strict_json(raw)
+        if not isinstance(data, dict) or any(
+            (data.get(key) is not value if value is False else data.get(key) != value)
+            for key, value in fixed.items()
+        ) or data.get('health') not in ('OK', 'DEGRADED'):
+            raise ValueError('UNEXPECTED_STUDY')
+        now = int(time.time() * 1000) if now_ms is None else now_ms
+        start, generated = data['registered_ms'], data['generated_at_ms']
+        if not all(type(value) is int for value in (start, generated)) or not 0 < start <= generated <= now + 60000:
+            raise ValueError('INVALID_TIMESTAMP')
+        counts = data['counts']
+        for key in ('decided', 'kept', 'rejected', 'closed_pairs', 'open_controls', 'accepted_closed', 'unknown'):
+            if type(counts[key]) is not int or counts[key] < 0:
+                raise ValueError('INVALID_COUNTS')
+        if (counts['decided'] != counts['kept']+counts['rejected']
+                or counts['decided'] != counts['closed_pairs']+counts['open_controls']
+                or counts['accepted_closed'] > min(counts['closed_pairs'], counts['kept'])):
+            raise ValueError('PAIR_COUNT_MISMATCH')
+        pnl = data['pnl']
+        control, aligned, delta, avoided, missed = (pnl[k] for k in (
+            'control_net_usdt', 'aligned_net_usdt', 'delta_usdt', 'avoided_losses_usdt', 'missed_profits_usdt'))
+        if not all(type(v) in (int, float) and math.isfinite(v) for v in (control, aligned, delta, avoided, missed)):
+            raise ValueError('INVALID_PNL')
+        if (min(avoided, missed) < 0 or not math.isclose(aligned-control, delta, abs_tol=1e-8)
+                or not math.isclose(avoided-missed, delta, abs_tol=1e-8)
+                or (counts['closed_pairs'] == 0 and any((control, aligned, delta, avoided, missed)))):
+            raise ValueError('PNL_MISMATCH')
+        data['age_seconds'] = max(0, (now-generated)/1000)
+        if data['age_seconds'] > 900:
+            data['health'] = 'STALE'
+        return data
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
+        return {**fixed, 'health': 'UNAVAILABLE', 'source_error': type(exc).__name__}
 
 
 def api_range_oi_flow_shadow(

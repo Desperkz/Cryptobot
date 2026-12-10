@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the size of the mainnet paper research database
+
+[Timer]
+OnBootSec=21min
+OnUnitInactiveSec=12h
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

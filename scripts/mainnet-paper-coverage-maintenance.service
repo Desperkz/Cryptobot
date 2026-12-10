@@ -1,0 +1,23 @@
+[Unit]
+Description=Verify and archive mainnet paper diagnostic coverage
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /root/bot_mainnet_paper_maintenance/code/rotate_mainnet_paper_coverage.py
+ExecStopPost=/usr/bin/python3 -B /root/bot_mainnet_paper_maintenance/code/rotate_mainnet_paper_coverage.py --recover
+TimeoutStartSec=900
+UMask=0077
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CPUQuota=25%
+MemoryMax=112M
+MemorySwapMax=24M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/root/bot_mainnet_paper/data /root/bot_mainnet_paper/archives
+ReadOnlyPaths=/root/bot_mainnet_paper_maintenance/code

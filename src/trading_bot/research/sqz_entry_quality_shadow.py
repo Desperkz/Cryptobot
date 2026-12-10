@@ -121,10 +121,10 @@ def identity(settings, code_root, source):
             'execution_model_sha256': hashlib.sha256(model.read_bytes()).hexdigest()}
 
 
-def open_store(directory, source, settings, code_root, now_ms=None):
+def open_store(directory, source, settings, code_root, now_ms=None, *, fixed_identity=None):
     """Register atomically at the source watermark, or verify frozen identity."""
     now = int(time.time()*1000) if now_ms is None else integer(now_ms)
-    fixed = identity(settings, code_root, source)
+    fixed = identity(settings, code_root, source) if fixed_identity is None else fixed_identity
     directory = Path(directory).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(directory / DATABASE, timeout=.25)
@@ -162,7 +162,7 @@ def open_store(directory, source, settings, code_root, now_ms=None):
         raise
 
 
-def decode_observation(row):
+def decode_observation(row, *, resolve_hour=None):
     blob = row['payload_zlib']
     if blob is None or len(blob) > MAX_PAYLOAD:
         raise ValueError('SOURCE_PAYLOAD_TOO_LARGE')
@@ -175,6 +175,7 @@ def decode_observation(row):
     payload = json.loads(raw)
     signal = payload['signal']
     metadata = signal['metadata']
+    hour = metadata.get('source_hour_close_time') if resolve_hour is None else resolve_hour(payload)
     return {'source_id': payload['source_id'], 'observed_ms': payload['observed_ms'],
             'symbol': signal['symbol'], 'direction': signal['direction'],
             'signal_entry': signal['entry_price'], 'stop': signal['stop_loss'],
@@ -182,7 +183,7 @@ def decode_observation(row):
             'compression_low': metadata.get('compression_low'),
             'compression_high': metadata.get('compression_high'),
             'volume_ratio': metadata.get('volume_ratio'), 'breakout_atr': metadata.get('breakout_atr'),
-            'atr_pct': metadata.get('atr_pct'), 'source_hour_close_time': metadata.get('source_hour_close_time'),
+            'atr_pct': metadata.get('atr_pct'), 'source_hour_close_time': hour,
             'regime': metadata.get('regime'),
             'observed_market': observed_market(payload),
             'payload_sha256': row['payload_sha256'], 'observation_id': row['id']}
@@ -288,7 +289,7 @@ def validate_entry(plan, bar, now_ms):
             'first_bar_sha256': digest(bar), 'transition': before+'->'+('OUTSIDE' if beyond else 'INSIDE')}
 
 
-def ingest(db, src, registration, now_ms):
+def ingest(db, src, registration, now_ms, *, decoder=decode_observation, decide=quality_decision):
     cursor = int(db.execute("SELECT value FROM meta WHERE key='cursor'").fetchone()[0])
     rows = src.execute('''SELECT id,source_id,symbol,direction,entry_ms,plan FROM positions
         WHERE id>? AND policy='FIRST_OBSERVATION' AND arm='BASELINE_2R' ORDER BY id LIMIT ?''',
@@ -309,14 +310,19 @@ def ingest(db, src, registration, now_ms):
             first = src.execute('SELECT min(id) FROM observations WHERE source_id=?', (row['source_id'],)).fetchone()[0]
             if obs[0]['id'] != first:
                 raise ValueError('NOT_FIRST_OBSERVATION')
-            observation = decode_observation(obs[0])
+            observation = decoder(obs[0])
             copied = validate_candidate(row, observation, registration['registered_ms'], now_ms)
-            decision = quality_decision(copied)
+            if decide is not quality_decision:
+                copied['regime'] = observation.get('regime')
+            decision = decide(copied)
             provenance = {'position_plan_sha256': hashlib.sha256(row['plan'].encode()).hexdigest(),
                           'source_position_id': row['id'], 'source_manifest_sha256': digest(registration['source_manifest']),
-                          'observation': observation,
-                          'quality_rule': {'minimum_volume_ratio': RULE['minimum_volume_ratio'],
-                                           'minimum_breakout_atr': RULE['minimum_breakout_atr']}}
+                          'observation': observation}
+            if decide is quality_decision:
+                provenance['quality_rule'] = {'minimum_volume_ratio': RULE['minimum_volume_ratio'],
+                                              'minimum_breakout_atr': RULE['minimum_breakout_atr']}
+            else:
+                provenance['rule'] = registration['identity']['rule']
             with db:
                 # Commit the metadata-only decision before ANY result query.
                 db.execute('INSERT OR IGNORE INTO sources(id,source_id,entry_ms,plan,provenance,decision) VALUES(?,?,?,?,?,?)',
@@ -443,7 +449,7 @@ def write_status(directory, value):
     temporary.replace(path)
 
 
-def cycle(db, source, registration, now_ms=None):
+def cycle(db, source, registration, now_ms=None, *, ingest_rows=ingest, build_status=status):
     now = int(time.time()*1000) if now_ms is None else integer(now_ms)
     errors = []
     with closing(readonly(source)) as src:
@@ -451,10 +457,10 @@ def cycle(db, source, registration, now_ms=None):
             raise ValueError('FROZEN_SOURCE_MANIFEST_CHANGED')
         telemetry, source_errors = producer_health(src, now)
         if source_errors:
-            value = status(db, registration, now, source_errors)
+            value = build_status(db, registration, now, source_errors)
             value['source_health'] = telemetry
             return value
-        ingest(db, src, registration, now)
+        ingest_rows(db, src, registration, now)
         rows = db.execute('''SELECT * FROM sources WHERE control_result IS NULL AND error IS NULL
             ORDER BY last_checked_ms,id LIMIT ?''', (MAX_PENDING,)).fetchall()
         for row in rows:
@@ -470,7 +476,7 @@ def cycle(db, source, registration, now_ms=None):
             finally:
                 with db:
                     db.execute('UPDATE sources SET last_checked_ms=? WHERE id=?', (now, row['id']))
-    value = status(db, registration, now, errors)
+    value = build_status(db, registration, now, errors)
     value['source_health'] = telemetry
     return value
 

@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect prospective SQZ comparisons (%i)
+
+[Timer]
+OnBootSec=62
+OnUnitInactiveSec=50
+AccuracySec=1
+RandomizedDelaySec=6
+
+[Install]
+WantedBy=timers.target
