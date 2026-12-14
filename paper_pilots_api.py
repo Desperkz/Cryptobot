@@ -384,10 +384,17 @@ def api_sweep_structure_shadow(
     return _api_paired_study(path, now_ms, 'sweep-structure-shadow-v1', 'SHADOW')
 
 
-def _api_paired_study(
-    path: Path, now_ms: int | None, study: str, mode: str = 'LOCAL_PAPER_ONLY',
+def api_sweep_h1_shadow(
+    path: Path = Path('/root/bot_sweep_h1/data/status.json'),
+    *, now_ms: int | None = None,
 ) -> dict[str, Any]:
-    fixed = {'study': study, 'cohort': '2026-12-10-' + study,
+    return _api_paired_study(path, now_ms, 'sweep-h1-shadow-v1', 'SHADOW', launch_date='2026-12-14')
+
+
+def _api_paired_study(
+    path: Path, now_ms: int | None, study: str, mode: str = 'LOCAL_PAPER_ONLY', *, launch_date='2026-12-10',
+) -> dict[str, Any]:
+    fixed = {'study': study, 'cohort': launch_date + '-' + study,
              'order_capability': False, 'mode': mode, 'combined_with_main_balance': False,
              'automatic_promotion': False}
     try:
@@ -429,6 +436,16 @@ def _api_paired_study(
                     or not math.isclose(a-b, change, abs_tol=1e-8)
                     or (counts['closed_pairs'] == 0 and any((b, a, change)))):
                 raise ValueError('INVALID_COST_STRESS')
+        if study == 'sweep-h1-shadow-v1':
+            comparison = data['structure']
+            kept, closed = comparison['kept'], comparison['accepted_closed']
+            net, stressed, effect = (comparison[key] for key in ('net_usdt', 'stress10_net_usdt', 'h1_delta_usdt'))
+            if (type(kept) is not int or type(closed) is not int or not 0 <= closed <= kept <= counts['decided']
+                    or closed > counts['closed_pairs']
+                    or not all(type(v) in (float, int) and math.isfinite(v) for v in (net, stressed, effect))
+                    or (closed == 0 and any((net, stressed)))
+                    or not math.isclose(aligned-net, effect, abs_tol=1e-8)):
+                raise ValueError('INVALID_STRUCTURE_COMPARISON')
         data['age_seconds'] = max(0, (now-generated)/1000)
         if data['age_seconds'] > 900:
             data['health'] = 'STALE'

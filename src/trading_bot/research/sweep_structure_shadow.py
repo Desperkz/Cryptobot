@@ -1,4 +1,4 @@
-"""Prospective matched Shadow test of the frozen V4 sweep confirmation."""
+"""Prospective matched Shadow tests of the sweep entry rules."""
 import argparse
 from contextlib import closing
 import hashlib
@@ -13,14 +13,17 @@ from . import diversified_source_snapshots as snapshots
 
 STUDY = 'sweep-structure-shadow-v1'
 COHORT = '2026-12-10-' + STUDY
+H1_STUDY = 'sweep-h1-shadow-v1'
+H1_COHORT = '2026-12-14-' + H1_STUDY
+STUDIES = {'structure': (STUDY, COHORT), 'h1': (H1_STUDY, H1_COHORT)}
 STRATEGY = 'SWEEP_RECLAIM_V3'
 OUTCOME_FIELDS = 'status,closed_ms,exit_price,net_usdt,reason,costs'
 
 
-def identity(source):
+def identity(source, cohort=COHORT):
     files = (Path(__file__), Path(common.__file__), Path(gates.__file__), Path(snapshots.__file__))
     stat = source.stat()
-    return {'cohort': COHORT, 'source': str(source), 'source_file': [stat.st_dev, stat.st_ino],
+    return {'cohort': cohort, 'source': str(source), 'source_file': [stat.st_dev, stat.st_ino],
             'code': {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}}
 
 
@@ -31,7 +34,14 @@ def source_status(source, now):
         raise ValueError('SOURCE_NOT_FRESH_AND_HEALTHY')
 
 
-def collect(db, source, fixed, now):
+def h1_aligned(features):
+    trend, direction = features['hourly_trend'], features['direction']
+    if type(trend) is not int or trend not in (-1, 0, 1) or direction not in ('LONG', 'SHORT'):
+        raise ValueError('INVALID_HOURLY_DIRECTION')
+    return trend == (1 if direction == 'LONG' else -1)
+
+
+def collect(db, source, fixed, now, *, compare_h1=False):
     with closing(common.readonly(source)) as src:
         src.set_authorizer(snapshots.entry_only)
         common.validate_source(src)
@@ -53,6 +63,7 @@ def collect(db, source, fixed, now):
         rows = src.execute(f'SELECT {fields} FROM positions WHERE id>? AND strategy=? ORDER BY id LIMIT 32',
                            (cursor, STRATEGY)).fetchall()
         observations = []
+        structure = []
         for row in rows:
             plan = dict(row)
             if plan['opened_ms'] > now:
@@ -63,14 +74,19 @@ def collect(db, source, fixed, now):
             try:
                 snapshot, raw = snapshots.saved_snapshot(src, plan['snapshot_id'])
                 common.validate_plan(plan, snapshot, now)
-                decision = gates.evaluate(gates.extract(plan, snapshot, raw))
-                observations.append((cursor, common.digest(plan), int(decision['accepted']), None))
+                features = gates.extract(plan, snapshot, raw)
+                structural_pass = gates.evaluate(features)['accepted']
+                kept = h1_aligned(features) if compare_h1 else structural_pass
+                observations.append((cursor, common.digest(plan), int(kept), None))
+                if compare_h1:
+                    structure.append((cursor, int(structural_pass)))
             except (ValueError, KeyError, TypeError, OverflowError) as exc:
                 observations.append((cursor, common.digest(plan), None, str(exc)[:160]))
         if len(rows) < 32 and not any(row['opened_ms'] > now for row in rows):
             cursor = watermark
     with db:
         db.executemany('INSERT INTO pairs (id,plan_hash,kept,error) VALUES (?,?,?,?)', observations)
+        db.executemany('INSERT INTO structure_decisions VALUES (?,?)', structure)
         db.execute("UPDATE meta SET value=? WHERE key='cursor'", (cursor,))
     return registration
 
@@ -104,7 +120,7 @@ def settle(db, source, now):
         db.executemany('UPDATE pairs SET net=?,stress_net=?,error=? WHERE id=?', updates)
 
 
-def summarize(db, registration, now, errors):
+def summarize(db, registration, now, errors, *, variant):
     counts = dict(decided=0, kept=0, rejected=0, closed_pairs=0, open_controls=0, accepted_closed=0, unknown=0)
     pnl = dict(control_net_usdt=0., aligned_net_usdt=0., avoided_losses_usdt=0., missed_profits_usdt=0.)
     stress = dict(control_net_usdt=0., aligned_net_usdt=0.)
@@ -131,15 +147,28 @@ def summarize(db, registration, now, errors):
             pnl['missed_profits_usdt'] += max(0., net)
     for metrics in (pnl, stress):
         metrics['delta_usdt'] = metrics['aligned_net_usdt'] - metrics['control_net_usdt']
-    return {'study': STUDY, 'cohort': COHORT, 'mode': 'SHADOW', 'order_capability': False,
+    study, cohort = STUDIES[variant]
+    result = {'study': study, 'cohort': cohort, 'mode': 'SHADOW', 'order_capability': False,
             'automatic_promotion': False, 'combined_with_main_balance': False,
             'registered_ms': registration['registered_ms'], 'source_watermark': registration['source_watermark'],
             'generated_at_ms': now, 'counts': counts, 'pnl': pnl, 'stress10': stress,
             'health': 'DEGRADED' if errors or counts['unknown'] else 'OK',
             'errors': errors, 'excluded_by_reason': exclusions}
+    if variant == 'h1':
+        kept, closed, net, stress_net = db.execute('''
+            SELECT count(*),count(p.net),coalesce(sum(p.net),0),coalesce(sum(p.stress_net),0)
+            FROM pairs AS p JOIN structure_decisions AS s ON s.id=p.id
+            WHERE p.error IS NULL AND s.kept=1
+        ''').fetchone()
+        result['structure'] = {
+            'kept': kept, 'accepted_closed': closed, 'net_usdt': net, 'stress10_net_usdt': stress_net,
+            'h1_delta_usdt': pnl['aligned_net_usdt'] - net,
+        }
+    return result
 
 
-def run_once(source, directory, *, now=None):
+def run_once(source, directory, *, now=None, variant='structure'):
+    _, cohort = STUDIES[variant]
     source = Path(source).resolve(strict=True)
     directory = Path(directory).resolve(strict=True)
     if directory == source.parent:
@@ -152,11 +181,12 @@ def run_once(source, directory, *, now=None):
                 id INTEGER PRIMARY KEY, plan_hash TEXT NOT NULL, kept INTEGER,
                 net REAL, stress_net REAL, error TEXT
             );
+            CREATE TABLE IF NOT EXISTS structure_decisions (id INTEGER PRIMARY KEY, kept INTEGER NOT NULL);
         ''')
         errors = []
         try:
             source_status(source, now)
-            registration = collect(db, source, identity(source), now)
+            registration = collect(db, source, identity(source, cohort), now, compare_h1=variant == 'h1')
             settle(db, source, now)
         except (OSError, sqlite3.Error, ValueError, TypeError, KeyError) as exc:
             row = db.execute("SELECT value FROM meta WHERE key='registration'").fetchone()
@@ -164,7 +194,9 @@ def run_once(source, directory, *, now=None):
                 raise
             registration = json.loads(row[0])
             errors.append(str(exc)[:160])
-        snapshot = summarize(db, registration, now, errors)
+        if registration['identity']['cohort'] != cohort:
+            raise ValueError('WRONG_STUDY_DIRECTORY')
+        snapshot = summarize(db, registration, now, errors, variant=variant)
         target = directory / 'status.json'
         tmp = target.with_suffix('.tmp')
         tmp.write_text(json.dumps(snapshot, allow_nan=False), encoding='utf-8')
@@ -175,8 +207,9 @@ def run_once(source, directory, *, now=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-dir', required=True, type=Path)
+    parser.add_argument('--variant', choices=STUDIES, default='structure')
     args = parser.parse_args()
-    status = run_once(common.SOURCE, args.data_dir)
+    status = run_once(common.SOURCE, args.data_dir, variant=args.variant)
     print(json.dumps({key: status[key] for key in ('health', 'counts', 'errors')}))
     return 1 if status['errors'] else 0
 

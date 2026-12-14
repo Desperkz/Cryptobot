@@ -34,6 +34,8 @@ scripts/mainnet-paper-coverage-maintenance.service text eol=lf
 scripts/mainnet-paper-coverage-maintenance.timer text eol=lf
 scripts/sweep-structure-shadow.service text eol=lf
 scripts/sweep-structure-shadow.timer text eol=lf
+scripts/sweep-h1-shadow.service text eol=lf
+scripts/sweep-h1-shadow.timer text eol=lf
 
 *.bat text eol=crlf
 *.cmd text eol=crlf

@@ -7,7 +7,7 @@ import zlib
 
 import pytest
 
-from paper_pilots_api import api_sweep_structure_shadow
+from paper_pilots_api import api_sweep_h1_shadow, api_sweep_structure_shadow
 from trading_bot.research import diversified_v4_common as common
 from trading_bot.research import sweep_structure_shadow as pilot
 
@@ -39,7 +39,16 @@ def test_saved_quote_uses_correct_side_and_preserves_risk():
         quotes['quote_inputs'](plan, snap, raw)
 
 
-def test_shadow_pairs_only_new_entries_and_freezes_rule(tmp_path, monkeypatch):
+@pytest.mark.parametrize(('direction', 'trend', 'expected'), [
+    ('LONG', 1, True), ('LONG', 0, False), ('LONG', -1, False),
+    ('SHORT', -1, True), ('SHORT', 0, False), ('SHORT', 1, False),
+])
+def test_sweep_hourly_alignment_requires_confirmed_trend(direction, trend, expected):
+    assert pilot.h1_aligned({'direction': direction, 'hourly_trend': trend}) is expected
+
+
+@pytest.mark.parametrize('variant', ['structure', 'h1'])
+def test_shadow_pairs_only_new_entries_and_freezes_rule(tmp_path, monkeypatch, variant):
     monkeypatch.setattr(common, 'validate_source', lambda src: None)
     folder = tmp_path/'pilot'
     folder.mkdir()
@@ -75,14 +84,25 @@ def test_shadow_pairs_only_new_entries_and_freezes_rule(tmp_path, monkeypatch):
         add(1, True, p['target'], 'TARGET')
         (tmp_path/'status.json').write_text(json.dumps(dict(cohort=common.SOURCE_COHORT, health='OK',
                                                             generated_at_ms=start)), encoding='utf-8')
-        assert pilot.run_once(source, folder, now=start)['source_watermark'] == 1
+        assert pilot.run_once(source, folder, now=start, variant=variant)['source_watermark'] == 1
         expected = add(2, True, p['target'], 'TARGET')
         rejected = add(3, False, p['stop'], 'STOP')
-        out = pilot.run_once(source, folder, now=close_at+1)
+        out = pilot.run_once(source, folder, now=close_at+1, variant=variant)
         assert out['health'] == 'OK'
-        assert out['counts']['closed_pairs'] == 2 and out['counts']['accepted_closed'] == 1
+        assert out['counts']['closed_pairs'] == 2
         assert out['pnl']['control_net_usdt'] == pytest.approx(expected+rejected)
-        assert out['pnl']['aligned_net_usdt'] == pytest.approx(expected)
+        if variant == 'structure':
+            assert out['counts']['accepted_closed'] == 1
+            assert out['pnl']['aligned_net_usdt'] == pytest.approx(expected)
+            read_status = api_sweep_structure_shadow
+        else:
+            assert out['counts']['accepted_closed'] == 2
+            assert out['pnl']['aligned_net_usdt'] == pytest.approx(expected+rejected)
+            assert out['structure']['accepted_closed'] == 1
+            assert out['structure']['net_usdt'] == pytest.approx(expected)
+            assert out['structure']['h1_delta_usdt'] == pytest.approx(rejected)
+            read_status = api_sweep_h1_shadow
+            assert api_sweep_structure_shadow(folder/'status.json', now_ms=close_at+2)['health'] == 'UNAVAILABLE'
         assert out['stress10']['aligned_net_usdt'] < expected
-        assert api_sweep_structure_shadow(folder/'status.json', now_ms=close_at+2)['health'] == 'OK'
-        assert pilot.run_once(source, folder, now=close_at+2)['pnl'] == out['pnl']
+        assert read_status(folder/'status.json', now_ms=close_at+2)['health'] == 'OK'
+        assert pilot.run_once(source, folder, now=close_at+2, variant=variant)['pnl'] == out['pnl']

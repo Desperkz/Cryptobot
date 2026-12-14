@@ -27,7 +27,7 @@ from range_profit_protection_api import api_range_profit_protection_shadow
 from diversified_v4_review_api import api_diversified_v4_review
 from vwap_exit_review_api import api_vwap_exit_review
 from paper_pilots_api import api_sqz_entry_quality_v2, api_sqz_direction_paired, api_sqz_edge_paired
-from paper_pilots_api import api_sweep_structure_shadow
+from paper_pilots_api import api_sweep_h1_shadow, api_sweep_structure_shadow
 
 HOST = os.getenv("BOT_CONTROL_HOST", "127.0.0.1")
 PORT = int(os.getenv("BOT_CONTROL_PORT", "8890"))
@@ -3686,6 +3686,7 @@ ROUTES = {
     "/vwap-exit-review": api_vwap_exit_review,
     "/diversified-v4-review": api_diversified_v4_review,
     "/sweep-structure-shadow": api_sweep_structure_shadow,
+    "/sweep-h1-shadow": api_sweep_h1_shadow,
     "/range-oi-flow-shadow": api_range_oi_flow_shadow,
     "/range-profit-protection-shadow": api_range_profit_protection_shadow,
     "/breakout-recheck-shadow": api_breakout_recheck_shadow,
