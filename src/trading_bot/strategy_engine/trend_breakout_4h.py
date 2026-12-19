@@ -36,6 +36,7 @@ starts as a SHADOW strategy and must earn its way to paper.
 from __future__ import annotations
 
 from decimal import Decimal
+import time
 
 from trading_bot.market_regime_detector.detector import MarketRegimeDetector, regime_metadata
 from trading_bot.models import Candle, Direction, MarketMetrics, Signal, TradingStyle, to_decimal
@@ -43,6 +44,12 @@ from trading_bot.strategy_engine.indicators import atr, closes, ema
 
 STRATEGY_NAME = "TREND_BREAKOUT_4H"
 FOUR_HOURS_MS = 4 * 60 * 60 * 1000
+
+
+def cluster_allows(symbol: str, taken: list[str], groups: dict[str, list[str]]) -> bool:
+    """One entry per symbol/group and at most two per 4h close (either side)."""
+    return (len(taken) < 2 and symbol not in taken
+            and not any(symbol in group and set(group).intersection(taken) for group in groups.values()))
 
 
 class TrendBreakout4hStrategy:
@@ -89,19 +96,16 @@ class TrendBreakout4hStrategy:
         *,
         now_ms: int | None = None,
     ) -> Signal | None:
+        reference_ms = now_ms
+        if reference_ms is None:
+            reference_ms = candles_15m[-1].close_time if candles_15m else time.time_ns() // 1_000_000
+        # Never let an unfinished bar contribute to the channel, ATR or EMAs.
+        candles_4h = [bar for bar in candles_4h if bar.close_time <= reference_ms]
         if len(candles_4h) < self.min_bars:
             return None
         last = candles_4h[-1]
-
-        # Freshness: the most recent closed 15m candle tells us "now" without a
-        # wall clock, which keeps backtests and live identical.
-        reference_ms = now_ms
-        if reference_ms is None and candles_15m:
-            reference_ms = candles_15m[-1].close_time
-        if reference_ms is not None:
-            age_minutes = (reference_ms - last.close_time) / 60_000
-            if age_minutes > self.max_signal_age_minutes:
-                return None
+        if reference_ms - last.close_time > self.max_signal_age_minutes * 60_000:
+            return None
 
         close_values = closes(candles_4h)
         ema_fast = ema(close_values, self.ema_fast)

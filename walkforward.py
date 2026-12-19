@@ -617,7 +617,14 @@ def main() -> None:
                         help="Папка с CSV файлами")
     parser.add_argument("--output", default="data/walkforward_results.csv",
                         help="Файл для сохранения результатов")
+    parser.add_argument("--trend-4h", action="store_true", help="Locked 6+3 month USD-M validation")
     args = parser.parse_args()
+    if args.trend_4h:
+        from trading_bot.backtester.trend_validation import run
+        root = Path(__file__).resolve().parent
+        target = Path(args.output) if args.output != "data/walkforward_results.csv" else Path("data/trend_4h.md")
+        run(Path(args.data_dir), target, load_config(root/"config.server.paper.yaml", root/".env.example"))
+        return
 
     data_dir = Path(args.data_dir)
     equity = Decimal(str(args.equity))

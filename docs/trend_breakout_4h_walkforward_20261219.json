@@ -1,0 +1,38 @@
+{
+  "BTCUSDT": {
+    "klines_sha256": "1579b59587b9da89076af4e2959f3d2ebd2302dc9fd8be7fd9aeed8da303499a",
+    "funding_sha256": "c08cdcedea6ec4ed835c4441aa163971726244a3bdf53064328f48a687d2f58f"
+  },
+  "XRPUSDT": {
+    "klines_sha256": "e47f5711385a4d0af1c5442b3ef510ab8195e25dd9dab2388bdb59aebcbcb132",
+    "funding_sha256": "1f84c0b0ad6baffaa096e358be884b8d6ccabd0715f0dfffc12577df5281a836"
+  },
+  "SOLUSDT": {
+    "klines_sha256": "1910be34142dcf6486c55f3377f7ffa9a1c0fe7c3b22936c031fb9535bbe3c10",
+    "funding_sha256": "9474d74d9d48f831d3bb7d823f8da6031230b7460d03025144fe8cf37799b7df"
+  },
+  "DOGEUSDT": {
+    "klines_sha256": "a4d219a76fabeb7f616d4b5bb4e81186fba533e320a1c19adc906d0ad9d7ce9f",
+    "funding_sha256": "bad0269f5c3ddde455806aa37b8418684026c9589037e47f769dc291a899afb6"
+  },
+  "ADAUSDT": {
+    "klines_sha256": "c84476934d1ca374a3fe40585935c972f9e7786182f30efde045c6f74633b94f",
+    "funding_sha256": "0cbb3b24cb21a56ea364413663a5010f5a2933f1b4f421ca930aeec1ee0fec82"
+  },
+  "LTCUSDT": {
+    "klines_sha256": "f062f97fa77fa2256cd78dfdbe77ae05254d93e51a38da7b10011a20ce1991bb",
+    "funding_sha256": "bf566304edfecaf415741d184ac7c91f96e73b7437d48c806b2f36aa18daa7ab"
+  },
+  "AVAXUSDT": {
+    "klines_sha256": "b7b21cf349eef2919840a0f0f5877641738049e9b084375ce98108bf3f835262",
+    "funding_sha256": "17f41bc7c365a5b0f6a459972b070fdc60efa1373be1c9c3cf0ac35866ebb34b"
+  },
+  "WLDUSDT": {
+    "klines_sha256": "47e29d3a90a95f05e9e44422b9b38b51f03f025860cc83f8ea01c79b2607ee4e",
+    "funding_sha256": "1d4623e265e6d3c7e3f3bc053f0312b5992a24e9a005aab8fd836513a890ea85"
+  },
+  "PUMPUSDT": {
+    "klines_sha256": "c01adea0256193e93aee0649f72b837480fc2ba56dda06605828f81b24c7e579",
+    "funding_sha256": "ba03839bd231c2e49e315d401ccd6fed76c7a9d13f2d61b89c33feb2371f80ff"
+  }
+}

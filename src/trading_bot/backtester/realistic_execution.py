@@ -442,3 +442,96 @@ def _empty_execution(index: int, price: Decimal) -> SimulatedExecution:
         remaining_quantity=Decimal("0"),
         filled_targets=(),
     )
+
+
+@dataclass
+class TrendPosition:
+    """Fixed one-R virtual trade. Mark and realize costs using identical exit fills."""
+    symbol: str
+    side: str
+    start: int
+    entry: Decimal
+    stop: Decimal
+    targets: list[dict]
+    qty: Decimal
+    assumptions: ExecutionAssumptions
+    gross: Decimal = Decimal(0)
+    fees: Decimal = Decimal(0)
+    slip: Decimal = Decimal(0)
+    funding: Decimal = Decimal(0)
+    trailing: bool = False
+    reason: str = ""
+
+    @classmethod
+    def open(cls, signal, bar, cfg):
+        if signal.metadata["signal_bar_close_time"] >= bar.open_time or signal.entry_price != bar.open:
+            raise ValueError("entry must be next open after a closed signal")
+        profile = cfg.trade_management.strategy_exit_profiles["TREND_BREAKOUT_4H"]
+        assumptions = ExecutionAssumptions(
+            taker_fee_bps=cfg.risk.taker_fee_bps, base_slippage_bps=cfg.risk.slippage_bps,
+            random_slippage_bps=Decimal(0), funding_bps_per_8h=Decimal(0),
+            breakeven_offset_bps=cfg.trade_management.breakeven_offset_bps,
+            trailing_callback_rate_pct=to_decimal(signal.metadata["trailing_callback_rate_pct"]),
+        )
+        side = signal.direction.value
+        sign = 1 if side == "LONG" else -1
+        price = bar.open * (1 + sign * assumptions.base_slippage_bps / 10000)
+        stop_fill = _effective_exit_price(side, signal.stop_loss, assumptions, Decimal(0), 0)
+        loss = sign * (price - stop_fill) + (price + stop_fill) * assumptions.taker_fee_bps / 10000
+        qty = 1 / loss
+        distance = abs(bar.open - signal.stop_loss)
+        targets = [dict(name=t.name, price=bar.open + sign * distance*t.reward_risk,
+                        quantity=qty*t.fraction, be=t.move_stop_to_breakeven, trail=t.activate_trailing)
+                   for t in profile]
+        return cls(signal.symbol, side, bar.open_time, price, signal.stop_loss, targets, qty, assumptions,
+                   slip=qty * abs(price - bar.open))
+
+    @property
+    def net(self):
+        # Entry slip is already embedded in self.entry. gross is relative to the raw open.
+        return self.gross - self.fees - self.slip - self.funding
+
+    def _slice(self, price, quantity, end):
+        return _close_slice(self.side, self.entry, price, quantity, self.start, end,
+                            self.assumptions, Decimal(0), 0)
+
+    def _close(self, price, quantity, end, reason):
+        part = self._slice(price, quantity, end)
+        # Undo the embedded entry cost in gross; slip contains the complete entry charge.
+        rate = self.assumptions.base_slippage_bps / 10000
+        mid = self.entry / (1 + rate if self.side == "LONG" else 1 - rate)
+        self.gross += part.gross_pnl + abs(self.entry - mid)*quantity
+        self.fees += part.fees
+        self.slip += part.slippage_cost
+        self.qty -= quantity
+        if not self.qty:
+            self.reason = reason
+
+    def mark(self, bar):
+        tail = self._slice(bar.close, self.qty, bar.close_time)
+        rate = self.assumptions.base_slippage_bps / 10000
+        mid = self.entry / (1 + rate if self.side == "LONG" else 1 - rate)
+        return self.net + tail.net_pnl + abs(self.entry - mid)*self.qty
+
+    def advance(self, bar, events, *, last=False):
+        for ts, rate, mark in events:
+            # Binance stamps the settlement a few ms after the boundary.
+            if self.start // 1000 < ts // 1000 and bar.open_time <= ts <= bar.close_time:
+                self.funding += (1 if self.side == "LONG" else -1) * self.qty * rate * mark
+        if _stop_hit(self.side, bar, self.stop):
+            trigger = min(bar.open, self.stop) if self.side == "LONG" else max(bar.open, self.stop)
+            self._close(trigger, self.qty, bar.close_time, "stop")
+            return
+        while self.targets and _target_hit(self.side, bar, self.targets[0]["price"]):
+            target = self.targets.pop(0)
+            self._close(target["price"], target["quantity"] if self.targets else self.qty,
+                        bar.close_time, target["name"])
+            if not self.qty:
+                return
+            if target["be"]:
+                self.stop = _breakeven_price(self.side, self.entry, self.assumptions)
+            self.trailing |= target["trail"]
+        if self.trailing:
+            self.stop = _trailing_stop(self.side, bar, self.stop, self.assumptions)
+        if last:
+            self._close(bar.close, self.qty, bar.close_time, "window_end")

@@ -113,3 +113,13 @@ def test_exit_plan_uses_strategy_trailing_and_profile():
     assert targets[0].reward_risk == Decimal("2.0") and targets[0].move_stop_to_breakeven
     assert targets[1].reward_risk == Decimal("8.0")
     assert cfg.strategy.mode_for_strategy("TREND_BREAKOUT_4H") == "shadow"
+
+
+def test_future_candle_is_never_part_of_the_breakout():
+    history = _series(+1)
+    closed_at = history[-1].close_time
+    strategy = TrendBreakout4hStrategy()
+    assert strategy.generate("SOLUSDT", [], [], history, now_ms=closed_at-1) is None
+    signal = strategy.generate("SOLUSDT", [], [], history, now_ms=closed_at+1)
+    history.append(_candle(281, 1000))
+    assert strategy.generate("SOLUSDT", [], [], history, now_ms=closed_at+1) == signal

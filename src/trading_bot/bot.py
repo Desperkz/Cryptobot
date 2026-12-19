@@ -51,7 +51,7 @@ from trading_bot.strategy_engine.router import StrategyRouter
 from trading_bot.strategy_engine.squeeze_breakout import SqueezeBreakoutStrategy
 from trading_bot.trade_manager.exit_plan import breakeven_from_fill
 from trading_bot.strategy_engine.trend_pullback import TrendPullbackStrategy
-from trading_bot.strategy_engine.trend_breakout_4h import TrendBreakout4hStrategy
+from trading_bot.strategy_engine.trend_breakout_4h import TrendBreakout4hStrategy, cluster_allows
 from trading_bot.style_selector import StyleSelector
 from trading_bot.telegram_notifier import TelegramNotifier
 from trading_bot.trade_manager.protection import ProtectionManager
@@ -693,6 +693,10 @@ class TradingBot:
                     pass
                 await self._record_ml_feature_snapshot(signal, "REJECTED_REENTRY_POLICY", reentry_reason)
                 continue
+            if (_signal_strategy(signal) == "TREND_BREAKOUT_4H" and self.config.mode == TradingMode.PAPER_TRADING
+                    and not _trend_cluster_allowed(signal, await self.db.recent_trades(10_000), self.config.risk.correlation_groups)):
+                logger.info("TREND_4H_CLUSTER %s", signal.symbol)
+                continue
             if self.config.risk.rebase_entry_to_market:
                 try:
                     market_price = await self.market_data.current_mid_price(signal.symbol)
@@ -1184,6 +1188,10 @@ class TradingBot:
                 logger.info("Shadow paper %s %s already open; skipping duplicate.", strategy, signal.symbol)
                 return
             shadow_history = await self.db.recent_shadow_trades(limit=1_000)
+            if (strategy == "TREND_BREAKOUT_4H"
+                    and not _trend_cluster_allowed(signal, shadow_history, self.config.risk.correlation_groups)):
+                logger.info("TREND_4H_CLUSTER shadow %s", signal.symbol)
+                return
             measurement_payload = _measurement_shadow_payload(signal)
             source_cluster_id = str(measurement_payload.get("source_cluster_id") or "")
             conditional_seen = (
@@ -2012,6 +2020,21 @@ def _trade_metadata(trade: dict[str, Any]) -> dict[str, Any]:
     except Exception:
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _trend_cluster_allowed(signal: Signal, history: list[dict], groups: dict[str, list[str]]) -> bool:
+    # Count closed entries too. Persisted candle IDs survive restarts and poll boundaries.
+    bar = _optional_int(signal.metadata.get("signal_bar_close_time"))
+    if not bar:
+        return False
+    taken = []
+    for row in history:
+        if (row.get("strategy") or _trade_strategy(row)) != "TREND_BREAKOUT_4H":
+            continue
+        sig = _trade_metadata(row).get("signal_metadata") or {}
+        if _optional_int(sig.get("signal_bar_close_time")) == bar:
+            taken.append(row["symbol"])
+    return cluster_allows(signal.symbol, taken, groups)
 
 
 def _trade_strategy(trade: dict[str, Any]) -> str:

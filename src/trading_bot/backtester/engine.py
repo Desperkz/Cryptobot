@@ -142,3 +142,56 @@ def load_candles_csv(path: str | Path) -> list[Candle]:
                 )
             )
     return candles
+
+
+def trend_window(data, events, cfg, start: int, end: int):
+    """Replay one independent calendar window, in timestamp order across symbols."""
+    from trading_bot.backtester.realistic_execution import TrendPosition
+    from trading_bot.execution.entry_pricing import rebase_signal_to_market
+    from trading_bot.strategy_engine.trend_breakout_4h import (
+        FOUR_HOURS_MS, TrendBreakout4hStrategy, cluster_allows,
+    )
+
+    strategy = TrendBreakout4hStrategy()
+    indices = {sym: {c.open_time: i for i, c in enumerate(seq)} for sym, seq in data.items()}
+    trades, active, curve = [], {}, []
+    realized = Decimal(0)
+    rejected = 0
+    for ts in range(start, end, FOUR_HOURS_MS):
+        taken = []
+        for symbol, candles in data.items():
+            idx = indices[symbol].get(ts)
+            if idx is None or idx < strategy.min_bars or symbol in active:
+                continue
+            if len(active) >= cfg.risk.max_concurrent_positions:
+                break
+            history = candles[max(0, idx-499):idx]
+            if history[-1].close_time != ts-1:
+                raise ValueError("missing signal bar")
+            signal = strategy.generate(symbol, [], [], history, now_ms=ts)
+            if not signal:
+                continue
+            if not cluster_allows(symbol, taken, cfg.risk.correlation_groups):
+                rejected += 1
+                continue
+            signal, _ = rebase_signal_to_market(signal, candles[idx].open, cfg.risk.max_entry_drift_r)
+            if signal:
+                active[symbol] = TrendPosition.open(signal, candles[idx], cfg)
+                taken.append(symbol)
+        marked = Decimal(0)
+        for symbol, pos in list(active.items()):
+            bar = data[symbol][indices[symbol][ts]]
+            pos.advance(bar, events[symbol].get(ts, ()), last=ts + FOUR_HOURS_MS == end)
+            if pos.qty:
+                marked += pos.mark(bar)
+            else:
+                realized += pos.net
+                trades.append(dict(symbol=symbol, direction=pos.side, entry_ms=pos.start,
+                                   closed_ms=bar.close_time, exit=pos.reason, gross_r=pos.gross,
+                                   fees_r=pos.fees, slippage_r=pos.slip, funding_r=pos.funding,
+                                   net_r=pos.net))
+                del active[symbol]
+        curve.append(realized + marked)
+    if active:
+        raise ValueError("unsettled position at window boundary")
+    return trades, curve, rejected
