@@ -19,6 +19,7 @@ from trading_bot.execution import ExecutionReconciler
 from trading_bot.execution.entry_pricing import rebase_signal_to_market
 from trading_bot.execution.reconciler import restart_recovery_evidence
 from trading_bot.analytics import SQZCohortMilestoneReporter, SelfLearningEngine
+from trading_bot.analytics.r_report import send_daily
 from trading_bot.market_regime_detector import MarketRegimeDetector
 from trading_bot.market_regime_detector.detector import counter_trend, regime_direction
 from trading_bot.market_universe import MarketUniverseBuilder
@@ -174,6 +175,7 @@ class TradingBot:
             chat_id=config.secrets.telegram_chat_id,
             enabled=config.telegram.enabled,
         )
+        self._daily_task = None
         self.sqz_cohort_reporter = SQZCohortMilestoneReporter(
             self.db,
             self.telegram,
@@ -224,6 +226,9 @@ class TradingBot:
 
     async def stop(self) -> None:
         await self.supervisor.stop()
+        if self._daily_task and not self._daily_task.done():
+            self._daily_task.cancel()
+            await asyncio.gather(self._daily_task, return_exceptions=True)
         await self.telegram.shutdown()
         await self.db.close()
         await self.coingecko.close()
@@ -302,6 +307,13 @@ class TradingBot:
             # Research telemetry must never hold up the execution cycle.
             logger.exception("P7-17 SQZ cohort milestone reporting failed.")
 
+    async def _daily_r_report(self) -> None:
+        try:
+            await send_daily(self.db, self.telegram, datetime.now(timezone.utc),
+                             self.config.telegram.send_daily_report_utc, self.config.risk.risk_per_trade_pct)
+        except Exception:
+            logger.exception("Daily Paper report failed")
+
     async def run_forever(self) -> None:
         await self.start()
         self._watchdog_stop = False
@@ -324,6 +336,9 @@ class TradingBot:
                     continue
                 self._emergency_actions_applied = False
                 await self.run_cycle()
+                if (self.config.mode == TradingMode.PAPER_TRADING and self.telegram.enabled
+                        and (not self._daily_task or self._daily_task.done())):
+                    self._daily_task = asyncio.create_task(self._daily_r_report())
                 await asyncio.sleep(self.config.trading.poll_interval_sec)
         finally:
             self._watchdog_stop = True

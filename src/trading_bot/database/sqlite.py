@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from datetime import datetime
 from typing import Any
 
 import aiosqlite
@@ -236,6 +237,17 @@ class Database:
             ),
         )
         await conn.commit()
+
+    async def closed_report_trades(
+        self, start: datetime, end: datetime, *, shadow: bool
+    ) -> list[dict[str, Any]]:
+        table = "shadow_trades" if shadow else "trades"
+        extra = "" if shadow else " AND mode='PAPER_TRADING'"
+        return await self._fetch_all(
+            f"SELECT * FROM {table} WHERE status='CLOSED' AND datetime(closed_at) >= datetime(?) "
+            f"AND datetime(closed_at) < datetime(?) {extra}",
+            (start.isoformat(), end.isoformat()),
+        )
 
     async def recent_shadow_trades(self, limit: int = 50) -> list[dict[str, Any]]:
         return await self._fetch_all("SELECT * FROM shadow_trades ORDER BY id DESC LIMIT ?", (limit,))

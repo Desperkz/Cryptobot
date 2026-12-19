@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from trading_bot.database.postgres import PostgresDatabase
@@ -47,6 +48,11 @@ class Database:
             risk_amount=risk_amount,
             metadata=metadata,
         )
+
+    async def closed_report_trades(
+        self, start: datetime, end: datetime, *, shadow: bool
+    ) -> list[dict[str, Any]]:
+        return await self._impl.closed_report_trades(start, end, shadow=shadow)
 
     async def recent_shadow_trades(self, limit: int = 50) -> list[dict[str, Any]]:
         return await self._impl.recent_shadow_trades(limit)

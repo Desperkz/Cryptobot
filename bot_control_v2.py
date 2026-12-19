@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from trading_bot.operational import start_watchdog_thread
+from trading_bot.analytics.r_report import monthly_metrics
 from paper_pilots_api import api_paper_pilots, api_runner_comparison, api_diversified_shadow, api_breakout_recheck_shadow, api_sqz_entry_quality_shadow, api_research_storage, api_funding_carry_shadow, api_range_oi_flow_shadow
 from range_profit_protection_api import api_range_profit_protection_shadow
 from diversified_v4_review_api import api_diversified_v4_review
@@ -3591,13 +3592,26 @@ def api_monthly_target_plan() -> dict:
         return scorecard
     config = api_config()
     risk = config.get("risk") if isinstance(config.get("risk"), dict) else {}
-    return build_monthly_target_report(
+    report = build_monthly_target_report(
         scorecard,
         initial_equity=_to_float(config.get("initial_equity_usdt"), 1000.0) or 1000.0,
         target_monthly_return_pct=_to_float(os.getenv("BOT_TARGET_MONTHLY_RETURN_PCT"), 10.0) or 10.0,
-        base_risk_pct=_to_float(risk.get("risk_per_trade_pct"), 0.02) or 0.02,
+        base_risk_pct=_to_float(risk.get("risk_per_trade_pct"), 0.005) or 0.005,
         mainnet_risk_cap_pct=_to_float(risk.get("max_mainnet_risk_per_trade_pct"), None),
     )
+    now = datetime.now(timezone.utc)
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    try:
+        uri = Path(DB_PATH).resolve().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=5)
+        try:
+            report["realized_r"] = monthly_metrics(conn, start, now, report["base_risk_pct"])
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        # The cached scorecard stays available even when the trade store is offline.
+        report["realized_r_error"] = "Trade history unavailable"
+    return report
 
 
 def _strategy_promotions_from_scorecard(scorecard: dict[str, Any]) -> dict[str, Any]:

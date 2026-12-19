@@ -52,7 +52,7 @@ class TelegramNotifier:
         self._pending_tasks.add(task)
         task.add_done_callback(self._pending_tasks.discard)
 
-    async def _send_now(self, text: str, metadata: dict[str, Any]) -> None:
+    async def _send_now(self, text: str, metadata: dict[str, Any]) -> bool:
         now = time.monotonic()
         url = f"https://api.telegram.org/bot{self.token}/sendMessage"
         payload = {
@@ -66,6 +66,7 @@ class TelegramNotifier:
             response.raise_for_status()
             self._consecutive_failures = 0
             self._next_attempt_at = 0.0
+            return True
         except Exception as exc:
             self._consecutive_failures += 1
             backoff = min(
@@ -83,6 +84,8 @@ class TelegramNotifier:
                     self._consecutive_failures,
                     exc,
                 )
+
+            return False
 
     async def startup(self, mode: str) -> None:
         mode_ru = {
@@ -158,7 +161,18 @@ class TelegramNotifier:
             "Торговля приостановлена до следующего UTC дня."
         )
 
-    async def daily_report(self, pnl: str) -> None:
+    async def daily_report(self, pnl: str | None, *, details: str | None = None) -> bool | None:
+        if details is not None:
+            if not self.enabled or time.monotonic() < self._next_attempt_at:
+                return False
+            page = "<b>Дневной отчёт в R</b>"
+            for line in details.splitlines():
+                if len(page) + len(line) > 3900:
+                    if not await self._send_now(page, {"label": "daily_r"}):
+                        return False
+                    page = "<b>Продолжение отчёта в R</b>"
+                page += "\n" + line
+            return await self._send_now(page, {"label": "daily_r"})
         try:
             pnl_val = float(pnl)
             emoji = "📈" if pnl_val >= 0 else "📉"
