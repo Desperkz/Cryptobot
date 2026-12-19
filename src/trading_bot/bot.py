@@ -49,6 +49,7 @@ from trading_bot.strategy_engine.mean_reversion import MeanReversionStrategy
 from trading_bot.strategy_engine.multi_timeframe import MultiTimeframeStrategy
 from trading_bot.strategy_engine.router import StrategyRouter
 from trading_bot.strategy_engine.squeeze_breakout import SqueezeBreakoutStrategy
+from trading_bot.trade_manager.exit_plan import breakeven_from_fill
 from trading_bot.strategy_engine.trend_pullback import TrendPullbackStrategy
 from trading_bot.strategy_engine.trend_breakout_4h import TrendBreakout4hStrategy
 from trading_bot.style_selector import StyleSelector
@@ -748,7 +749,8 @@ class TradingBot:
                     "ACCEPTED_TRADE" if result.accepted else "REJECTED_ORDER",
                     result.message,
                 )
-                stored_plan = _plan_with_paper_entry_fill(plan, result, self.config.mode)
+                offset_bps = self.config.trade_management.breakeven_offset_bps
+                stored_plan = _plan_with_paper_entry_fill(plan, result, self.config.mode, offset_bps)
                 await self.db.insert_trade(
                     stored_plan,
                     self.config.mode.value,
@@ -786,7 +788,8 @@ class TradingBot:
                         "protection": (
                             {
                                 "initial_stop": str(plan.protection.initial_stop),
-                                "breakeven_price": str(plan.protection.breakeven_price),
+                                "breakeven_price": str(stored_plan.protection.breakeven_price),
+                                "breakeven_offset_bps": str(offset_bps),
                                 "breakeven_after_target": plan.protection.breakeven_after_target,
                                 "trailing_enabled": plan.protection.trailing_enabled,
                                 "trailing_activation_reward_risk": str(
@@ -1327,6 +1330,12 @@ class TradingBot:
                     or (signal.metadata or {}).get("strategy_logic_version"),
                 },
             )
+            if plan_metadata.get("protection"):
+                offset_bps = self.config.trade_management.breakeven_offset_bps
+                plan_metadata["protection"].update(
+                    breakeven_offset_bps=str(offset_bps),
+                    breakeven_price=str(breakeven_from_fill(shadow_signal.entry_price, signal.direction, offset_bps)),
+                )
             await self.db.insert_shadow_trade(
                 signal=shadow_signal,
                 strategy=strategy,
@@ -1942,7 +1951,9 @@ def _risk_plan_exit_metadata(plan: Any) -> dict[str, Any]:
     }
 
 
-def _plan_with_paper_entry_fill(plan: Any, result: Any, mode: TradingMode) -> Any:
+def _plan_with_paper_entry_fill(
+    plan: Any, result: Any, mode: TradingMode, offset_bps: Decimal = Decimal("20"),
+) -> Any:
     if mode != TradingMode.PAPER_TRADING:
         return plan
     metadata = getattr(result, "execution_metadata", {}) or {}
@@ -1953,8 +1964,12 @@ def _plan_with_paper_entry_fill(plan: Any, result: Any, mode: TradingMode) -> An
         entry_price = Decimal(str(raw_entry))
     except Exception:
         return plan
-    if entry_price <= 0:
+    if not entry_price.is_finite() or entry_price <= 0:
         return plan
+    if getattr(plan, "protection", None):
+        plan = replace(plan, protection=replace(
+            plan.protection, breakeven_price=breakeven_from_fill(entry_price, plan.direction, offset_bps),
+        ))
     notional = entry_price * plan.quantity
     initial_margin = notional / Decimal(plan.leverage) if getattr(plan, "leverage", 0) else plan.initial_margin
     return replace(plan, entry_price=entry_price, notional=notional, initial_margin=initial_margin)

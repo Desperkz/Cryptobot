@@ -541,7 +541,7 @@ trade_management:
       - name: "TP2"
         reward_risk: 1.4
         fraction: 0.60
-  breakeven_offset_bps: 2.0
+  breakeven_offset_bps: 20
   trailing_enabled: true
   trailing_activation_reward_risk: 0.8
   trailing_callback_rate_pct:

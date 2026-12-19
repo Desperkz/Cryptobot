@@ -6,6 +6,11 @@ from trading_bot.config import PartialTakeProfitConfig, TradeManagementConfig
 from trading_bot.models import Direction, ProtectionPlan, Signal, SymbolFilters, TakeProfitTarget, TradingStyle, to_decimal
 
 
+def breakeven_from_fill(entry: Decimal, direction: Direction, offset_bps: Decimal) -> Decimal:
+    offset = entry * offset_bps / Decimal("10000")
+    return entry - offset if direction == Direction.SHORT else entry + offset
+
+
 class ExitPlanBuilder:
     def __init__(self, config: TradeManagementConfig) -> None:
         self.config = config
@@ -56,16 +61,16 @@ class ExitPlanBuilder:
         signal: Signal,
         style: TradingStyle,
         filters: SymbolFilters | None = None,
+        *,
+        effective_entry_price: Decimal | None = None,
     ) -> ProtectionPlan:
         if signal.stop_loss is None:
             raise ValueError("Cannot build protection without stop-loss.")
-        entry = to_decimal(signal.entry_price)
-        offset = entry * self.config.breakeven_offset_bps / Decimal("10000")
-        if signal.direction == Direction.LONG:
-            breakeven = entry + offset
-        else:
-            breakeven = entry - offset
-        if filters:
+        # Pre-fill plans have an estimate only. Virtual fills retain full precision.
+        fill = effective_entry_price if effective_entry_price is not None else (signal.metadata or {}).get("effective_entry_price")
+        entry = to_decimal(fill if fill is not None else signal.entry_price)
+        breakeven = breakeven_from_fill(entry, signal.direction, self.config.breakeven_offset_bps)
+        if filters and fill is None:
             breakeven = filters.round_price(breakeven)
 
         breakeven_after = None

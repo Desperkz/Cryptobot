@@ -38,7 +38,7 @@ BASE_URL = os.getenv("PAPER_PRICE_BASE_URL", "https://fapi.binance.com")
 TAKER_FEE_BPS = Decimal(os.getenv("PAPER_TAKER_FEE_BPS", "4.0"))
 SLIPPAGE_BPS = Decimal(os.getenv("PAPER_SLIPPAGE_BPS", "5.0"))
 FUNDING_BPS_PER_8H = Decimal(os.getenv("PAPER_FUNDING_BPS_PER_8H", "1.0"))
-BREAKEVEN_OFFSET_BPS = Decimal(os.getenv("PAPER_BREAKEVEN_OFFSET_BPS", "2.0"))
+BREAKEVEN_OFFSET_BPS = Decimal(os.getenv("PAPER_BREAKEVEN_OFFSET_BPS", "20"))
 TRAILING_CALLBACK_RATE_PCT = Decimal(os.getenv("PAPER_TRAILING_CALLBACK_RATE_PCT", "0.4"))
 TRAILING_ATR_MULTIPLIER = Decimal(os.getenv("PAPER_TRAILING_ATR_MULTIPLIER", "1.0"))
 TRAILING_CALLBACK_MAX_PCT = Decimal(os.getenv("PAPER_TRAILING_CALLBACK_MAX_PCT", "2.0"))
@@ -357,7 +357,12 @@ def close_shadow_partial_target(
 
     next_stop = stop_loss
     if target.get("move_stop_to_breakeven"):
-        next_stop = _breakeven_price(direction, entry, metadata)
+        # Preserve pre-migration Shadow controls with a frozen exit plan.
+        old = metadata.get("protection") or {}
+        if old.get("breakeven_price") and "breakeven_offset_bps" not in old:
+            next_stop = Decimal(str(old["breakeven_price"]))
+        else:
+            next_stop = _breakeven_price(direction, entry, metadata)
         metadata["stop_moved_to_breakeven"] = True
         metadata["breakeven_price"] = str(next_stop)
     if target.get("activate_trailing") and remaining_qty > 0:
@@ -748,13 +753,9 @@ def _format_costs(execution: ExecutionBreakdown) -> str:
 
 def _breakeven_price(direction: str, entry: Decimal, metadata: dict) -> Decimal:
     protection = metadata.get("protection") or {}
-    raw = protection.get("breakeven_price") or metadata.get("breakeven_price")
-    if raw not in (None, "", "None"):
-        try:
-            return Decimal(str(raw))
-        except Exception:
-            pass
-    offset = entry * BREAKEVEN_OFFSET_BPS / Decimal("10000")
+    # entry is the recorded execution price including simulated entry slippage.
+    bps = Decimal(str(protection.get("breakeven_offset_bps", BREAKEVEN_OFFSET_BPS)))
+    offset = entry * bps / Decimal("10000")
     return entry - offset if direction == "SHORT" else entry + offset
 
 
