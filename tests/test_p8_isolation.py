@@ -50,7 +50,8 @@ def test_context_rejects_non_directional_regimes_without_compression(regime):
 @pytest.mark.parametrize('regime', ['TREND_UP','TREND_DOWN','MOMENTUM'])
 def test_context_explicit_directional_allowlist(regime):
     s=signal();s.metadata.update(regime=regime,squeeze_bars_4h=0)
-    assert _squeeze_context_gate_rejection(s,replace(config().strategy,squeeze_context_gate_enabled=True)) is None
+    frozen = replace(config().strategy, squeeze_context_gate_enabled=True, squeeze_block_counter_trend=False)
+    assert _squeeze_context_gate_rejection(s, frozen) is None
 
 
 def test_global_observe_and_config_bypasses_are_blocked():
@@ -155,3 +156,23 @@ def test_api_keeps_new_p8_arms_in_separate_cohorts():
     report=build_conditional_edge_report(rows)
     assert report['totals']['entries']==2
     assert len({s['cohort'] for s in report['summaries']})==2
+
+
+@pytest.mark.parametrize("direction,regime,pct,bars,reason", [
+    ("LONG", "TREND_DOWN", 5, 3, "SQZ_COUNTER_TREND"),
+    ("SHORT", "TREND_UP", -5, 0, "SQZ_COUNTER_TREND"),
+    ("LONG", "MOMENTUM", -5, 2, "SQZ_COUNTER_TREND"),
+    ("SHORT", "MOMENTUM", 5, 0, "SQZ_COUNTER_TREND"),
+    ("LONG", "TREND_UP", -3, 0, None),
+    ("SHORT", "MOMENTUM", -5, 0, None),
+    ("LONG", "MOMENTUM", 0, 0, "SQZ_CONTEXT"),
+    ("LONG", "MOMENTUM", None, 0, "SQZ_CONTEXT"),
+    ("LONG", "RANGE", 5, 2, None),
+])
+def test_paper_signed_regime(direction, regime, pct, bars, reason):
+    cfg = replace(config().strategy, squeeze_context_gate_enabled=True)
+    assert cfg.squeeze_block_counter_trend
+    s = replace(signal(), direction=Direction(direction))
+    s.metadata.update(regime=regime, regime_momentum_pct=pct, squeeze_bars_4h=bars)
+    result = _squeeze_context_gate_rejection(s, cfg)
+    assert (result[0] if result else None) == reason

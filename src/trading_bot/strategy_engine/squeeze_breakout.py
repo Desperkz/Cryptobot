@@ -22,6 +22,7 @@ logger = logging.getLogger("trading_bot.squeeze")
 
 from trading_bot.config import StrategyConfig
 from trading_bot.market_regime_detector import MarketRegimeDetector
+from trading_bot.market_regime_detector.detector import counter_trend, regime_metadata
 from trading_bot.models import (
     Candle, Direction, MarketMetrics, MarketRegime,
     Signal, TradingStyle, to_decimal
@@ -418,6 +419,12 @@ class SqueezeBreakoutStrategy:
         if direction is None:
             return None
 
+        context = regime_metadata(regime)
+        if self.config.squeeze_block_counter_trend and counter_trend(direction.value, context["regime_direction"]):
+            logger.info("SQZ_COUNTER_TREND %s %s regime=%s side=%s", symbol, direction.value,
+                        context["regime"], context["regime_direction"])
+            return None
+
         # ATR для расчёта стопа
         entry = candles_1h[-1].close
         atr_1h = to_decimal(atr(candles_1h, self.config.atr_period)[-1])
@@ -542,7 +549,7 @@ class SqueezeBreakoutStrategy:
             ),
             metadata={
                 "strategy": "SQUEEZE_BREAKOUT",
-                "regime": regime.regime.value,
+                **context,
                 "squeeze_state": squeeze_state,
                 "squeeze_entry_timing": "release_followthrough" if is_release else "early_breakout",
                 "squeeze_bars": squeeze_bars,

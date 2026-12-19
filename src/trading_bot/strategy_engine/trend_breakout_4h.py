@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from trading_bot.market_regime_detector.detector import MarketRegimeDetector, regime_metadata
 from trading_bot.models import Candle, Direction, MarketMetrics, Signal, TradingStyle, to_decimal
 from trading_bot.strategy_engine.indicators import atr, closes, ema
 
@@ -48,6 +49,7 @@ class TrendBreakout4hStrategy:
     def __init__(
         self,
         *,
+        regime_detector: MarketRegimeDetector | None = None,
         channel: int = 20,
         ema_fast: int = 50,
         ema_slow: int = 200,
@@ -60,6 +62,7 @@ class TrendBreakout4hStrategy:
         max_atr_pct: Decimal = Decimal("8.0"),
         max_signal_age_minutes: int = 60,
     ) -> None:
+        self.regime_detector = regime_detector
         self.channel = channel
         self.ema_fast = ema_fast
         self.ema_slow = ema_slow
@@ -171,6 +174,7 @@ class TrendBreakout4hStrategy:
             ),
             timeframe="4h",
             metadata={
+                **(regime_metadata(self.regime_detector.detect(candles_4h)) if self.regime_detector else {}),
                 "strategy": STRATEGY_NAME,
                 "strategy_logic_version": "trend_breakout_4h_v1",
                 "channel_bars": self.channel,

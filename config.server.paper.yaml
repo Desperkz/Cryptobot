@@ -1,0 +1,622 @@
+mode: PAPER_TRADING
+
+exchange:
+  mainnet_base_url: "https://fapi.binance.com"
+  testnet_base_url: "https://demo-fapi.binance.com"
+  websocket_mainnet_url: "wss://fstream.binance.com"
+  websocket_testnet_url: "wss://fstream.binancefuture.com"
+  recv_window_ms: 5000
+  request_timeout_sec: 15
+  max_retries: 4
+  # PAPER/DRY_RUN/BACKTEST читают публичные данные НАСТОЯЩЕГО рынка. Раньше
+  # бот в paper брал свечи, стакан, taker flow и OI с demo-fapi (testnet),
+  # где рынок не настоящий - edge, найденный там, не переносится.
+  paper_market_data_base_url: "https://fapi.binance.com"
+
+safety:
+  enable_mainnet_live: false
+  mainnet_confirmation: ""
+  required_mainnet_confirmation: "I_UNDERSTAND_MAINNET_RISK"
+  production_unlock_file: "data/production_unlock.json"
+  require_backtest_approval_for_mainnet: true
+  # ФИКС: mainnet больше не открывается по голому флагу в JSON.
+  require_walkforward_report_for_mainnet: true
+  walkforward_report_path: "data/walkforward_report.json"
+  walkforward_max_report_age_days: 45
+  min_walkforward_out_of_sample_trades: 150
+  min_walkforward_profit_factor: 1.20
+  min_walkforward_expectancy_r: 0.10
+  require_paper_approval_for_mainnet: true
+  max_mainnet_risk_per_trade_pct: 0.0025
+  max_mainnet_concurrent_positions: 1
+  max_mainnet_leverage: 2
+  mainnet_allowed_strategies: ["SQUEEZE_BREAKOUT"]
+  emergency_stop_file: "data/emergency_stop.flag"
+  allow_hedge_mode: false
+  require_stop_loss: true
+  require_take_profit: true
+  block_new_trade_if_any_position: false
+  block_new_trade_if_same_symbol: true
+  adopt_manual_positions: true
+  repair_missing_protection: false
+  reconcile_orders_on_start: true
+  require_exclusive_live_bot: true
+  live_conflicting_service_names: ["trading-bot", "trading-bot-v2"]
+  emergency_cancel_orders_in_live: true
+  emergency_close_positions_in_live: false
+
+account:
+  starting_deposit_tenge: 100000
+  starting_deposit_usdt: 1000   # укажи свой реальный баланс в USDT
+  manual_tenge_usdt_rate: null
+  quote_asset: "USDT"
+
+trading:
+  timeframes: ["15m", "1h", "4h"]  # обязательные TF: 15m для входа, 1h/4h для режима и контекста
+  poll_interval_sec: 60
+  max_symbols: 20
+  margin_type: "ISOLATED"
+  position_mode: "ONE_WAY"
+  order_working_type: "MARK_PRICE"
+  min_backtest_trades: 30
+  min_backtest_profit_factor: 1.1
+  min_backtest_max_drawdown_pct: -25.0
+
+universe:
+  market_cap_top_n: 40
+  fetch_extra_top_n: 80
+  quote_asset: "USDT"
+  excluded_assets: ["USDT", "USDC", "DAI", "FDUSD", "TUSD", "BUSD", "WBTC", "STETH",
+                  "ETHUSDT", "DOTUSDT", "LINKUSDT", "AAVEUSDT", "UNIUSDT",
+                  "ATOMUSDT", "NEARUSDT", "APTUSDT", "SUIUSDT", "ARBUSDT",
+                  "OPUSDT", "ALGOUSDT"]
+  min_24h_quote_volume_usdt: 50000000
+  max_spread_bps: 8
+  min_order_book_top_liquidity_usdt: 100000
+  min_symbol_quality_score: 60
+  quality_spread_weight: 0.35
+  quality_liquidity_weight: 0.40
+  quality_volume_weight: 0.25
+  cache_ttl_sec: 1800
+
+strategy:
+  ema_fast: 20
+  ema_mid: 50
+  ema_slow: 200
+  rsi_period: 14
+  atr_period: 14
+  volume_lookback: 20
+  min_volume_ratio: 1.2   # снижено с 1.3 — компромисс между количеством и качеством
+  min_atr_pct: 0.15
+  max_atr_pct: 8.0
+  stop_atr_multiplier:
+    SCALPING: 1.2
+    INTRADAY: 1.8
+    SWING: 2.5
+  take_profit_rr:
+    SCALPING: 1.4
+    INTRADAY: 2.4
+    SWING: 2.3
+  use_funding_filter: true
+  max_abs_funding_rate: 0.0008
+  enabled_strategies: ["MEAN_REVERSION", "SQUEEZE_BREAKOUT"]  # SQZ/MR execute; retuned candidates are shadow-only
+  strategy_modes:
+    SQUEEZE_BREAKOUT: paper
+    SQUEEZE_BREAKOUT_OF_MEASURE: paper
+    SQZ_STRICT_CONTROL_SHADOW: shadow
+    SQZ_OF_AGAINST_SHADOW: shadow
+    SQZ_OF_HOSTILE_SHADOW: shadow
+    SQZ_OF_ABSORPTION_SHADOW: shadow
+    SQZ_RS_NEUTRAL_SHADOW: shadow
+    SQZ_NO_RETEST_SHADOW: shadow
+    SQUEEZE_BREAKOUT_DYNAMIC: shadow
+    SQUEEZE_BREAKOUT_DYNAMIC_NEUTRAL_RS: shadow
+    SQUEEZE_BREAKOUT_DYNAMIC_UPD: shadow
+    MEAN_REVERSION: paper
+    TREND_PULLBACK: shadow
+    LIQUIDITY_SWEEP_REVERSAL: shadow
+    VWAP_REVERSION: shadow
+    VWAP_REVERSION_WATCH: shadow
+    MOMENTUM_CONTINUATION: shadow
+    RANGE_GRID: shadow
+    TREND_FOLLOWING: shadow
+    # 4h time-series momentum: широкий стоп (издержки ~0.05R вместо 0.1-0.3R),
+    # трейлинг 3xATR(4h), потолок остатка 8R. Сначала shadow.
+    TREND_BREAKOUT_4H: shadow
+  # Shadow records candidates that strict order-flow would reject, tagged in metadata.
+  # Main paper uses squeeze_admission_profile; research keeps the legacy gate.
+  shadow_order_flow_hard_gate: false
+  # Измерение OF не ослабляет champion-SQZ. Только отдельный paper bucket
+  # принимает слабый mixed-flow и лишь после сохранённых retest, структуры и RS.
+  # Через 150+ сделок сравни bucket с контрольным SQZ в scripts/edge_report.py.
+  # Профиль допуска основного SQZ. edge_v1: направленный OF не гейт (в вашей
+  # выборке 200 SQZ-сигналов его знак был обратным), обязателен контекст
+  # 4h-сжатие ИЛИ трендовый режим, структурные флаги жёсткие, RS режет только
+  # "against", BTC освобождён от RS против самого себя. legacy = старый стек.
+  squeeze_admission_profile: "edge_v1"
+  squeeze_block_counter_trend: true
+  order_flow_entry_gate_mode: "measure"
+  order_flow_hostile_score_floor: 0.70
+  order_flow_mixed_score_floor: 0.45
+  # Measurement bucket отклоняет все risk_flags, этот список оставлен для аудита.
+  order_flow_always_hard_flags: ["liquidation_cascade"]
+  squeeze_order_flow_measurement_enabled: true
+  squeeze_order_flow_measurement_min_score: 0.30
+  squeeze_order_flow_measurement_risk_cap_pct: 0.005
+  # P7-16: six parallel virtual SQZ cohorts identify one gate at a time.
+  # They share neither portfolio capacity nor automatic promotion rights.
+  squeeze_gate_cohort_shadow_enabled: true
+  squeeze_gate_cohort_shadow_risk_cap_pct: 0.005
+  # P7-12: controlled paper-frequency experiment. Only a clean SQZ with
+  # neutral (not unknown/against) relative strength may pass this one gate;
+  # hostile OF, no-retest/weak release and missing structure-break stay blocked.
+  # Neutral-RS admission remains shadow-only. The first post-epoch paper trade
+  # admitted by this exception lost -1.07R; strict SQZ would have rejected it.
+  squeeze_controlled_paper_enabled: false
+  squeeze_controlled_paper_min_order_flow_score: 0.65
+  squeeze_controlled_paper_risk_cap_pct: 0.005
+  # Исследовательский shadow-бакет: neutral RS допускается только после retest
+  # и чистого aligned order flow. Не открывает paper/live позиции.
+  squeeze_dynamic_neutral_shadow_enabled: true
+  squeeze_dynamic_neutral_shadow_min_order_flow_score: 0.65
+  squeeze_dynamic_neutral_shadow_risk_cap_pct: 0.0025
+  # Historical negative expectancy must not freeze research forever. These
+  # strategies reopen only in isolated virtual cohorts; paper/live admission,
+  # structural safety gates and cooldowns stay unchanged.
+  shadow_revalidation_enabled: true
+  shadow_revalidation_cohort: "2026-10-14-mainnet-revalidation"
+  shadow_revalidation_risk_cap_pct: 0.0025
+  shadow_revalidation_strategies:
+    - TREND_PULLBACK
+    - MOMENTUM_CONTINUATION
+    - SQUEEZE_BREAKOUT_DYNAMIC_UPD
+    - VWAP_REVERSION_WATCH
+  # P7-19: five isolated counterfactual arms. A virtual entry is created only
+  # when every source-strategy gate except exactly one named gate passes.
+  # Paper/live admission is unchanged; each arm keeps a 0.25% virtual risk cap.
+  # P7-19 history is preserved, but new entries move to the broader P7-21 lab.
+  shadow_gate_counterfactual_enabled: false
+  # The previous cohort inherited observe-only OF and is retained as historical
+  # evidence. This clean cohort enforces every non-relaxed gate.
+  shadow_gate_counterfactual_cohort: "2026-10-14-mainnet-clean-of"
+  shadow_gate_counterfactual_risk_cap_pct: 0.0025
+  shadow_gate_counterfactual_gates:
+    - RS_NEUTRAL
+    - RS_AGAINST
+    - MISSING_OI
+    - NO_RETEST
+    - NEAR_LIQUIDITY
+  # P7-21: every unique pre-context candidate is replayed through a strict
+  # control and a fixed matrix of single/pair relaxed policies. All entries are
+  # virtual, use identical realistic execution, and cannot reach paper/live.
+  shadow_parallel_lab_enabled: true
+  shadow_parallel_lab_cohort: "2026-10-14-mainnet-parallel-lab"
+  shadow_parallel_lab_risk_cap_pct: 0.0025
+  shadow_parallel_lab_arms:
+    - STRICT
+    - OF_AGAINST
+    - OF_HOSTILE
+    - OF_WEAK
+    - OF_ABSORPTION
+    - RS_NEUTRAL
+    - RS_AGAINST
+    - MISSING_OI
+    - NO_RETEST
+    - NEAR_LIQUIDITY
+    - OF_AGAINST+OF_HOSTILE
+    - OF_AGAINST+MISSING_OI
+    - OF_HOSTILE+MISSING_OI
+    - OF_WEAK+NO_RETEST
+    - RS_NEUTRAL+NO_RETEST
+    - RS_AGAINST+NEAR_LIQUIDITY
+  # P7-22: non-overlapping conditional score buckets. Every generated source
+  # candidate enters exactly one virtual HIGH/MID/LOW cohort. Paper/live gates
+  # are untouched; the score is research evidence, never an execution permit.
+  shadow_conditional_lab_enabled: true
+  shadow_conditional_lab_cohort: "2026-10-14-mainnet-conditional-v1"
+  shadow_conditional_lab_risk_cap_pct: 0.0020
+  shadow_conditional_lab_high_score: 70
+  shadow_conditional_lab_mid_score: 50
+  # P7-23: новая SQZ-only калибровка работает параллельно с v1 и набирает
+  # только будущую OOS-выборку. Она не имеет права открыть paper/live сделку.
+  shadow_conditional_lab_v2_enabled: true
+  shadow_conditional_lab_v2_cohort: "2026-10-14-mainnet-conditional-v2"
+  # P8 uses separate future-only control/observe arms; paper and V1/V2 stay frozen.
+  p8_shadow_enabled: true
+  p8_shadow_cohort: "2026-10-14-mainnet-p8-v1"
+  p8_shadow_risk_cap_pct: 0.0020
+  shadow_conditional_lab_v2_risk_cap_pct: 0.0020
+  shadow_conditional_lab_v2_high_score: 70
+  shadow_conditional_lab_v2_mid_score: 50
+  mean_reversion_deviation_atr: 2.0
+  mean_reversion_rsi_oversold: 30       # frequency experiment: больше MR-кандидатов, confluence/edge gates остаются
+  mean_reversion_rsi_overbought: 70
+  mean_reversion_stop_atr_multiplier: 1.0
+  mean_reversion_take_profit_rr: 1.35   # P6-12: выше TP, чтобы комиссии/slippage не съедали матожидание
+  mean_reversion_min_net_reward_risk: 1.15
+  mean_reversion_min_expected_net_r: 0.05
+  mean_reversion_expected_winrate_floor: 0.48
+  mean_reversion_min_volume_ratio: 1.05
+  mean_reversion_min_edge_score: 0.40
+  mean_reversion_min_confluence: 3
+  mean_reversion_require_divergence: false
+  mean_reversion_require_edge_confirmation: true
+  mean_reversion_btc_direction_gate_enabled: true
+  mean_reversion_btc_direction_gate_pct: 0.020
+  mean_reversion_order_flow_gate_enabled: true
+  mean_reversion_min_order_flow_score: 0.25
+  trend_pullback_min_volume_ratio: 1.10
+  trend_pullback_min_trend_strength: 0.35
+  trend_pullback_min_depth_atr: 0.25
+  trend_pullback_max_depth_atr: 2.20
+  trend_pullback_stop_atr_multiplier: 1.20
+  trend_pullback_take_profit_rr: 2.20
+  trend_pullback_min_confluence: 4
+  trend_pullback_min_edge_score: 0.25
+  liquidity_sweep_lookback: 18
+  liquidity_sweep_stop_atr_multiplier: 1.35
+  liquidity_sweep_take_profit_rr: 1.55
+  liquidity_sweep_min_edge_score: 0.65
+  liquidity_sweep_min_reclaim_atr: 0.90
+  liquidity_sweep_follow_through_min_body_atr: 0.25
+  vwap_reversion_lookback: 96
+  vwap_reversion_deviation_atr: 4.50
+  vwap_reversion_max_deviation_atr: 6.00
+  vwap_reversion_min_volume_ratio: 1.35
+  vwap_reversion_watch_deviation_atr: 1.60
+  vwap_reversion_watch_max_deviation_atr: 8.00
+  vwap_reversion_watch_min_volume_ratio: 1.05
+  vwap_reversion_min_progress_atr: 0.80
+  vwap_reversion_watch_min_progress_atr: 1.10
+  vwap_reversion_reversal_min_body_atr: 0.20
+  vwap_reversion_stop_atr_multiplier: 1.00
+  vwap_reversion_take_profit_rr: 1.35
+  momentum_continuation_min_volume_ratio: 1.90
+  momentum_continuation_stop_atr_multiplier: 1.60
+  momentum_continuation_take_profit_rr: 2.00
+  momentum_continuation_min_edge_score: 0.70
+  range_grid_lookback: 48
+  range_grid_stop_atr_multiplier: 1.00
+  range_grid_take_profit_rr: 1.40
+  range_grid_entry_zone_pct: 0.10
+  range_grid_rsi_long_max: 35
+  range_grid_rsi_short_min: 65
+  funding_carry_filter_enabled: true
+  funding_carry_penalty_threshold: 0.0005
+  funding_carry_block_threshold: 0.0012
+  squeeze_release_lookback_bars: 4       # ловим follow-through после release, но только с quality gate
+  squeeze_release_min_breakout_atr: 0.03 # close должен выйти из диапазона сжатия
+  squeeze_early_min_breakout_atr: 0.10   # ранний build-вход строже, чем release
+  squeeze_early_min_bars_extra: 2
+  squeeze_early_min_volume_ratio: 1.50
+  squeeze_max_extension_atr: 2.40        # не догоняем поздний, уже растянутый пробой
+  squeeze_retest_enabled: false          # retest считает quality gate; слабые no-retest входы режутся entry-фильтром
+  squeeze_retest_required_after_release_offset: 2
+  squeeze_retest_lookback_bars: 5
+  squeeze_retest_tolerance_atr: 0.25
+  squeeze_retest_min_rejection_body_atr: 0.10
+
+market_filters:
+  use_open_interest_filter: true
+  oi_drop_cascade_pct: -5.0
+  oi_rise_longs_blocked_pct: 3.0
+  btc_4h_drop_filter_enabled: true
+  btc_4h_max_drop_pct: -0.03
+  block_longs_when_btc_weak: true
+  block_all_when_btc_weak: false
+  utc_session_filter_enabled: true
+  avoid_utc_hours: [2, 3, 4, 5, 6]
+  high_confidence_squeeze_session_override: true
+  high_confidence_squeeze_min_confidence: 0.80
+  high_confidence_squeeze_allowed_hours: [0, 1, 2]
+  use_self_learning_filters: false  # выключено на время замороженного окна измерения
+  # Контртрендовый фильтр (фикс июль-2026): шорты дали -57 USD при лонгах +54
+  # в shadow — бот системно шортил растущий рынок. Зеркально block_longs_when_btc_weak.
+  counter_trend_filter_enabled: true
+  block_shorts_when_btc_strong: true
+  btc_4h_min_rise_pct_for_short_block: 0.015   # BTC +1.5% за 4h -> шорты заблокированы
+  symbol_4h_trend_filter_enabled: true
+  symbol_4h_trend_lookback_bars: 12            # тренд символа за 12 x 4h = 2 суток
+  symbol_4h_max_rise_pct_for_short: 0.03       # символ +3% за 2 суток -> шорт против тренда запрещён
+  symbol_4h_max_drop_pct_for_long: -0.03       # символ -3% за 2 суток -> лонг против тренда запрещён
+
+risk:
+  risk_per_trade_pct: 0.005   # фиксированный риск на время измерения
+  aggressive_risk_threshold_pct: 0.05
+  max_concurrent_positions: 4
+  max_leverage: 5
+  default_leverage: 2
+  max_daily_loss_pct: 0.06
+  cooldown_after_losses: 2
+  cooldown_minutes: 120
+  symbol_cooldown_after_loss_minutes: 180
+  # Вход по текущей mid-цене, а не по close закрытой 1h-свечи. Если цена
+  # уже ушла дальше 0.35R от сигнала — не догоняем, сигнал отклоняется.
+  rebase_entry_to_market: true
+  max_entry_drift_r: 0.35
+  # Свежие OF/OI/funding для монеты с сигналом (кэш universe живёт 30 мин).
+  refresh_metrics_on_signal: true
+  strategy_reentry_cooldown_minutes: 180
+  strategy_reentry_winning_cooldown_minutes: 90
+  scale_in_enabled: false
+  max_scale_ins_per_symbol_strategy: 2
+  scale_in_risk_multiplier: 0.50
+  scale_in_min_unrealized_r: 0.25
+  scale_in_independent_signal_minutes: 60
+  trade_cluster_window_minutes: 60
+  max_portfolio_risk_pct: 0.15
+  max_correlated_group_risk_pct: 0.10
+  max_margin_usage_pct: 0.90
+  min_reward_risk: 1.0   # снижено под MeanReversion RR 1.1 (с запасом)
+  taker_fee_bps: 4.0
+  slippage_bps: 5.0
+  funding_buffer_bps: 1.0
+  max_funding_impact_bps: 8.0
+  funding_impact_holding_hours: 8
+  liquidation_buffer_pct: 0.03
+  require_liquidation_check_in_live: true
+  # ФИКС: два независимых адаптивных слоя (Kelly + dynamic_sizing) гоняли
+  # фактический риск от 0.3% до 2.0% — разброс 6.7x. При этом R-мультипликаторы
+  # и долларовый PnL переставали быть связаны. На время набора статистики
+  # сайзинг заморожен: фиксированный риск, фиксированное плечо.
+  adaptive_kelly_enabled: false
+  kelly_lookback_trades: 50
+  kelly_min_sample_trades: 50   # было хардкодом 10 — статистический мусор
+  kelly_fraction: 0.50
+  kelly_min_risk_pct: 0.005
+  kelly_max_risk_pct: 0.03
+  dynamic_sizing_enabled: false   # заморожено до набора 150 сделок
+  dynamic_sizing_min_risk_pct: 0.003
+  dynamic_sizing_max_risk_pct: 0.025
+  dynamic_sizing_shadow_max_risk_pct: 0.020
+  dynamic_sizing_high_confidence: 0.82
+  dynamic_sizing_elite_confidence: 0.90
+  dynamic_leverage_enabled: false # заморожено до набора 150 сделок
+  dynamic_leverage_min: 1
+  dynamic_leverage_max: 5
+  dynamic_strategy_risk_multipliers:
+    SQUEEZE_BREAKOUT: 1.00          # champion: can reduce weak entries, but cannot over-risk current paper line
+    SQUEEZE_BREAKOUT_OF_MEASURE: 1.00 # separate A/B bucket; explicit cap remains 0.5%
+    SQUEEZE_BREAKOUT_DYNAMIC: 0.65  # challenger: research sizing until clean OF/retest edge is proven
+    SQUEEZE_BREAKOUT_DYNAMIC_UPD: 0.65 # challenger copy with near-liquidity/no-retest and cluster guards
+    MEAN_REVERSION: 0.65
+    TREND_PULLBACK: 0.75
+    LIQUIDITY_SWEEP_REVERSAL: 0.60
+    VWAP_REVERSION: 0.45
+    VWAP_REVERSION_WATCH: 0.50
+    MOMENTUM_CONTINUATION: 0.75
+    RANGE_GRID: 0.25
+    TREND_FOLLOWING: 0.60
+  dynamic_strategy_max_risk_pct:
+    SQUEEZE_BREAKOUT: 0.020
+    SQUEEZE_BREAKOUT_OF_MEASURE: 0.005
+    SQUEEZE_BREAKOUT_DYNAMIC: 0.012
+    SQUEEZE_BREAKOUT_DYNAMIC_UPD: 0.012
+    MEAN_REVERSION: 0.014
+    TREND_PULLBACK: 0.016
+    LIQUIDITY_SWEEP_REVERSAL: 0.012
+    VWAP_REVERSION: 0.010
+    VWAP_REVERSION_WATCH: 0.012
+    MOMENTUM_CONTINUATION: 0.016
+    RANGE_GRID: 0.006
+    TREND_FOLLOWING: 0.006
+  realtime_correlation_enabled: true
+  realtime_correlation_threshold: 0.70
+  realtime_correlation_lookback: 48
+  block_live_when_correlation_unavailable: true
+  correlation_groups:
+    majors: ["BTCUSDT", "ETHUSDT"]
+    l1_beta: ["SOLUSDT", "BNBUSDT", "ADAUSDT", "AVAXUSDT", "DOTUSDT", "NEARUSDT"]
+
+trade_management:
+  user_stream_required_for_live: true
+  user_stream_stale_after_sec: 20
+  user_stream_reconnect_backoff_sec: 5
+  rest_reconciliation_when_stale: true
+  # Фикс июль-2026: старый профиль (TP1 0.6R на 45% объёма) давал потолок
+  # выигрыша ~0.85R при полном лоссе -1R — система обязана терять при
+  # winrate < 54%. Первый тейк не раньше 1.0R и меньшей долей.
+  partial_take_profits:
+    - name: "TP1"
+      reward_risk: 1.0
+      fraction: 0.30
+      move_stop_to_breakeven: true
+    - name: "TP2"
+      reward_risk: 1.6
+      fraction: 0.30
+      activate_trailing: true
+    - name: "RUNNER"
+      reward_risk: 2.2
+      fraction: 0.40
+      activate_trailing: true
+  strategy_exit_profiles:
+    # Фикс июль-2026: BE переносим уже после TP1, а не TP2. По факту paper:
+    # 4 сделки «частичный тейк -> стоп» закрылись в среднем -0.54R; с BE после
+    # TP1 такой исход становится ~+0.23R. TP2 до 1.6R доходил редко.
+    SQUEEZE_BREAKOUT:
+      - name: "TP1"
+        reward_risk: 1.0
+        fraction: 0.25
+        move_stop_to_breakeven: true
+      - name: "TP2"
+        reward_risk: 1.6
+        fraction: 0.35
+        activate_trailing: true
+      - name: "RUNNER"
+        reward_risk: 2.2
+        fraction: 0.40
+        activate_trailing: true
+    # Keep exits identical to the strict SQZ control.  The experiment changes
+    # only the weak-mixed OF admission rule.
+    SQUEEZE_BREAKOUT_OF_MEASURE:
+      - name: "TP1"
+        reward_risk: 1.0
+        fraction: 0.25
+        move_stop_to_breakeven: true
+      - name: "TP2"
+        reward_risk: 1.6
+        fraction: 0.35
+        activate_trailing: true
+      - name: "RUNNER"
+        reward_risk: 2.2
+        fraction: 0.40
+        activate_trailing: true
+    SQUEEZE_BREAKOUT_DYNAMIC:
+      - name: "TP1"
+        reward_risk: 1.0
+        fraction: 0.25
+        move_stop_to_breakeven: true
+      - name: "TP2"
+        reward_risk: 1.7
+        fraction: 0.35
+        activate_trailing: true
+      - name: "RUNNER"
+        reward_risk: 2.3
+        fraction: 0.40
+        activate_trailing: true
+    SQUEEZE_BREAKOUT_DYNAMIC_UPD:
+      - name: "TP1"
+        reward_risk: 1.0
+        fraction: 0.25
+        move_stop_to_breakeven: true
+      - name: "TP2"
+        reward_risk: 1.7
+        fraction: 0.35
+        activate_trailing: true
+      - name: "RUNNER"
+        reward_risk: 2.3
+        fraction: 0.40
+        activate_trailing: true
+    TREND_PULLBACK:
+      - name: "TP1"
+        reward_risk: 0.9
+        fraction: 0.30
+        move_stop_to_breakeven: true
+      - name: "TP2"
+        reward_risk: 1.5
+        fraction: 0.35
+        activate_trailing: true
+      - name: "RUNNER"
+        reward_risk: 2.2
+        fraction: 0.35
+        activate_trailing: true
+    MOMENTUM_CONTINUATION:
+      - name: "TP1"
+        reward_risk: 0.9
+        fraction: 0.30
+        move_stop_to_breakeven: true
+      - name: "TP2"
+        reward_risk: 1.4
+        fraction: 0.35
+        activate_trailing: true
+      - name: "RUNNER"
+        reward_risk: 2.0
+        fraction: 0.35
+        activate_trailing: true
+    # Трендовая система: мелкий частичный фикс на 2R с переносом в BE и
+    # включением трейлинга; остальное едет трейлингом до 8R-потолка.
+    TREND_BREAKOUT_4H:
+      - name: "TP1"
+        reward_risk: 2.0
+        fraction: 0.25
+        move_stop_to_breakeven: true
+        activate_trailing: true
+      - name: "RUNNER"
+        reward_risk: 8.0
+        fraction: 0.75
+        activate_trailing: true
+    MEAN_REVERSION:
+      - name: "TP1"
+        reward_risk: 0.8
+        fraction: 0.40
+        move_stop_to_breakeven: true
+      - name: "TP2"
+        reward_risk: 1.35
+        fraction: 0.60
+    RANGE_GRID:
+      - name: "TP1"
+        reward_risk: 0.8
+        fraction: 0.40
+        move_stop_to_breakeven: true
+      - name: "TP2"
+        reward_risk: 1.4
+        fraction: 0.60
+  breakeven_offset_bps: 2.0
+  trailing_enabled: true
+  trailing_activation_reward_risk: 0.8
+  trailing_callback_rate_pct:
+    SCALPING: 0.30
+    INTRADAY: 0.40
+    SWING: 1.20
+  trailing_client_side: false
+  min_first_target_net_reward_risk: 0.20
+  strategy_min_first_target_net_reward_risk:
+    SQUEEZE_BREAKOUT: 0.55
+    SQUEEZE_BREAKOUT_OF_MEASURE: 0.55
+    SQUEEZE_BREAKOUT_DYNAMIC: 0.60
+    SQUEEZE_BREAKOUT_DYNAMIC_UPD: 0.60
+
+edge_filters:
+  enabled: true
+  order_book_imbalance_min: 0.08
+  taker_buy_ratio_long_min: 0.53
+  taker_buy_ratio_short_max: 0.47
+  open_interest_change_min_pct: 0.0
+  liquidity_sweep_lookback: 12
+  liquidity_sweep_threshold_bps: 12
+  absorption_wick_body_ratio: 1.8
+  aggressive_flow_delta_min: 0.08
+  structure_break_lookback: 20
+  liquidation_zone_distance_bps: 35
+  liquidation_cluster_filter_enabled: false
+
+ml:
+  enabled: false
+  min_prediction_confidence: 0.60
+  model_path: "data/ml/model.json"
+  training_data_path: "data/ml/features.jsonl"
+  retrain_min_trades: 500
+  decision_min_trades: 500
+  enforce_decisions: false
+  validation_report_path: "data/ml/walk_forward_report.json"
+  require_validation_improvement_for_live: true
+  min_validation_trade_coverage: 0.50
+  adaptive_thresholds_enabled: true
+
+analytics:
+  min_trades_for_adaptation: 30
+  min_expectancy_r: 0.05
+  min_winrate: 0.42
+  # ФИКС: при sigma ~1.1R стандартная ошибка на 12 сделках равна 0.32R —
+  # порог -0.10R лежал глубоко внутри шума, и бот блокировал сегменты за
+  # невезение (43 отказа по «ATR bucket 0.8-1.2%» на такой основе).
+  # Новые пороги: сегмент должен быть плохим статистически, а не случайно.
+  disable_symbol_after_bad_trades: 80
+  segment_min_trades: 60
+  rsi_bucket_size: 4
+  atr_bucket_size_pct: 0.4
+  bad_segment_expectancy_r: -0.35
+  # Новая эпоха публичного mainnet и edge_v1: self-learning выводит правила только из
+  # сделок, закрытых после этой даты. Ставь дату деплоя изменений логики,
+  # иначе блокировки символов/часов выводятся из сделок СТАРОЙ конфигурации.
+  # null = использовать всю историю (старое поведение).
+  stats_epoch: "2026-10-14T08:07:56+00:00"
+
+database:
+  url: "sqlite+aiosqlite:///data/trading_bot_v2_1.sqlite3"
+  postgres_url: ""
+
+telegram:
+  enabled: true
+  send_daily_report_utc: "21:00"
+  # P7-17: research-only SQZ cohort milestones. Does not alter trading.
+  cohort_report_enabled: true
+  cohort_report_interval_sec: 900
+
+web:
+  host: "0.0.0.0"
+  port: 8001
+
+logging:
+  level: "INFO"
+  file: "logs/trading_bot_v2_1.log"

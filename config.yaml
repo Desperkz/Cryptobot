@@ -134,6 +134,7 @@ strategy:
   # 4h-сжатие ИЛИ трендовый режим, структурные флаги жёсткие, RS режет только
   # "against", BTC освобождён от RS против самого себя. legacy = старый стек.
   squeeze_admission_profile: "edge_v1"
+  squeeze_block_counter_trend: true
   order_flow_entry_gate_mode: "measure"
   order_flow_hostile_score_floor: 0.70
   order_flow_mixed_score_floor: 0.45

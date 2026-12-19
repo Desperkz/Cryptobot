@@ -20,6 +20,7 @@ from trading_bot.execution.entry_pricing import rebase_signal_to_market
 from trading_bot.execution.reconciler import restart_recovery_evidence
 from trading_bot.analytics import SQZCohortMilestoneReporter, SelfLearningEngine
 from trading_bot.market_regime_detector import MarketRegimeDetector
+from trading_bot.market_regime_detector.detector import counter_trend, regime_direction
 from trading_bot.market_universe import MarketUniverseBuilder
 from trading_bot.market_filters import MarketEntryFilter
 from trading_bot.ml import MLSignalFilter
@@ -145,7 +146,7 @@ class TradingBot:
             vwap_reversion=self._vwap_reversion,
             momentum_continuation=self._momentum_continuation,
             range_grid=self._range_grid,
-            trend_breakout_4h=TrendBreakout4hStrategy(),
+            trend_breakout_4h=TrendBreakout4hStrategy(regime_detector=self.regime),
             enabled_strategies=config.strategy.execution_strategies(config.mode),
             shadow_strategies=config.strategy.shadow_strategies(),
             config=config.strategy,
@@ -3783,13 +3784,13 @@ def _squeeze_context_gate_rejection(
     signal: Signal,
     strategy_config: "StrategyConfig | None" = None,
 ) -> tuple[str, str] | None:
-    """P8-02: require multi-timeframe compression or a directional regime.
-
-    Measured on 200 independent SQZ signals (2026-07..09): breakouts without
-    4h compression returned +0.027R and RANGE-regime breakouts +0.020R, while
-    signals carrying either confirmation returned +0.69R / +0.47..+0.85R.
-    The gate admits a candidate when at least one confirmation is present.
-    """
+    """A known opposite direction always vetoes compression in the paper profile."""
+    metadata = signal.metadata or {}
+    regime = str(metadata.get("regime") or "").strip().upper()
+    side = regime_direction(regime, metadata.get("regime_momentum_pct"))
+    check_side = getattr(strategy_config, "squeeze_block_counter_trend", True)
+    if check_side and counter_trend(signal.direction.value, side):
+        return "SQZ_COUNTER_TREND", f"{signal.direction.value} against {regime} ({side})"
     if not getattr(strategy_config, "squeeze_context_gate_enabled", False):
         return None
     if not getattr(
@@ -3797,21 +3798,20 @@ def _squeeze_context_gate_rejection(
     ):
         return None
 
-    metadata = signal.metadata or {}
     try:
         squeeze_bars_4h = Decimal(str(metadata.get("squeeze_bars_4h") or "0"))
     except (ArithmeticError, TypeError, ValueError):
         squeeze_bars_4h = Decimal("0")
     has_4h_squeeze = squeeze_bars_4h.is_finite() and squeeze_bars_4h > 0
 
-    regime = str(metadata.get("regime") or "").strip().upper()
     blocked = {
         str(item).strip().upper()
         for item in getattr(
             strategy_config, "squeeze_context_gate_blocked_regimes", ["RANGE"]
         )
     }
-    has_directional_regime = regime in {"TREND_UP", "TREND_DOWN", "MOMENTUM"} and regime not in blocked
+    directional = side != "NONE" if check_side else regime in {"TREND_UP", "TREND_DOWN", "MOMENTUM"}
+    has_directional_regime = directional and regime not in blocked
 
     if has_4h_squeeze or has_directional_regime:
         return None

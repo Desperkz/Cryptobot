@@ -223,3 +223,23 @@ def test_squeeze_champion_early_build_requires_stronger_volume(monkeypatch) -> N
 
     assert signal is not None
     assert signal.metadata["squeeze_entry_timing"] == "early_breakout"
+
+
+def test_generator_checks_signed_4h_momentum_even_in_compression(monkeypatch, caplog):
+    import logging
+    from dataclasses import replace
+    h1 = candles(80, release_offset=1)
+    patch_squeeze(monkeypatch, h1, release_offset=1)
+    detector = FakeRegimeDetector()
+    cfg = strategy_config(squeeze_block_counter_trend=True)
+    strategy = SqueezeBreakoutStrategy(cfg, detector)
+    caplog.set_level(logging.INFO)
+    for pct in ("-5", "5"):
+        snapshot = replace(FakeRegimeDetector().detect([]), regime=MarketRegime.MOMENTUM, momentum_pct=Decimal(pct))
+        monkeypatch.setattr(detector, "detect", lambda _: snapshot)
+        signal = strategy.generate("BTCUSDT", candles(80), h1, candles(80), metrics())
+        if pct == "-5":
+            assert signal is None and "SQZ_COUNTER_TREND" in caplog.text
+        else:
+            assert signal.metadata["regime_direction"] == "UP"
+            assert signal.metadata["regime_momentum_pct"] == "5"

@@ -171,6 +171,7 @@ class StrategyConfig:
     #               flags stay hard; RS only blocks "against"; BTC is exempt
     #               from the RS self-benchmark (always neutral against itself).
     squeeze_admission_profile: str = "legacy"
+    squeeze_block_counter_trend: bool = False  # older frozen configurations
     squeeze_context_gate_require_4h_squeeze_or_trend: bool = True
     squeeze_context_gate_blocked_regimes: list[str] = field(
         default_factory=lambda: ["RANGE"]
@@ -1309,6 +1310,7 @@ def load_config(config_path: str | Path = "config.yaml", env_path: str | Path = 
             squeeze_admission_profile=str(
                 raw["strategy"].get("squeeze_admission_profile", "legacy")
             ).strip().lower(),
+            squeeze_block_counter_trend=bool(raw["strategy"].get("squeeze_block_counter_trend", False)),
             squeeze_context_gate_enabled=bool(
                 raw["strategy"].get("squeeze_context_gate_enabled", False)
             ),

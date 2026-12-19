@@ -7,6 +7,35 @@ from trading_bot.models import Candle, MarketRegime, RegimeSnapshot, to_decimal
 from trading_bot.strategy_engine.indicators import atr, closes, ema
 
 
+def regime_direction(regime: str, momentum_pct: object = None) -> str:
+    """Use the signed five-bar 4h change, never the 1h squeeze oscillator."""
+    name = str(regime).strip().upper()
+    if name == "TREND_UP":
+        return "UP"
+    if name == "TREND_DOWN":
+        return "DOWN"
+    if name == "MOMENTUM":
+        try:
+            signed = Decimal(str(momentum_pct))
+        except (ArithmeticError, ValueError):
+            return "NONE"
+        if signed.is_finite() and signed != 0:
+            return "UP" if signed > 0 else "DOWN"
+    return "NONE"
+
+
+def regime_metadata(snapshot: RegimeSnapshot) -> dict[str, str]:
+    return {
+        "regime": snapshot.regime.value,
+        "regime_momentum_pct": str(snapshot.momentum_pct),
+        "regime_direction": regime_direction(snapshot.regime.value, snapshot.momentum_pct),
+    }
+
+
+def counter_trend(direction: str, regime_side: str) -> bool:
+    return (direction, regime_side) in {("LONG", "DOWN"), ("SHORT", "UP")}
+
+
 class MarketRegimeDetector:
     def __init__(self, config: StrategyConfig) -> None:
         self.config = config
