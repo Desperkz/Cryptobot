@@ -16,7 +16,8 @@ def test_memory_limited_pilot_cannot_accidentally_run_as_a_permanent_process(mon
     with pytest.raises(ValueError,match='--once'):periodic_main()
 
 def test_exact_existing_conditional_scoring_without_other_tests_or_c2_high_promotion():
-    s=source();before=deepcopy(s.metadata);cfg=config().strategy
+    s=source();before=deepcopy(s.metadata)
+    cfg=replace(config().strategy,shadow_conditional_lab_enabled=True,shadow_conditional_lab_v2_enabled=True)
     _,v1=_shadow_conditional_lab_variant(s,cfg);_,v2=_shadow_conditional_lab_v2_variant(s,cfg)
     d=transfer_decisions(s,cfg)
     assert d['conditional_v1']==v1 and d['conditional_v2']==v2

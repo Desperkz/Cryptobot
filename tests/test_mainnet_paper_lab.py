@@ -106,14 +106,15 @@ def test_partial_exit_conservative_breakeven_and_signed_funding():
 
 
 def test_gate_vectors_preserve_structural_rejections():
-    s=candidate();dec=gate_decisions(s,cfg().strategy)
+    frozen=replace(cfg().strategy,p8_shadow_enabled=True,squeeze_block_counter_trend=False)
+    s=candidate();dec=gate_decisions(s,frozen)
     assert all(dec['allowed'].values())
     flow={**s.metadata['order_flow'],'alignment':'against','score':.2}
     weak=replace(s,metadata={**s.metadata,'order_flow':flow,'p8_order_flow':flow})
-    dec=gate_decisions(weak,cfg().strategy)
+    dec=gate_decisions(weak,frozen)
     assert not dec['allowed']['CURRENT_GATE_PROFILE'] and dec['allowed']['P8_OBSERVE_PROFILE']
     bad={**flow,'risk_flags':['absorption_against']}
-    dec=gate_decisions(replace(weak,metadata={**weak.metadata,'p8_order_flow':bad}),cfg().strategy)
+    dec=gate_decisions(replace(weak,metadata={**weak.metadata,'p8_order_flow':bad}),frozen)
     assert not dec['allowed']['P8_OBSERVE_PROFILE'] and 'absorption_against' in dec['p8_all_gates']['structural_flags']
 
 

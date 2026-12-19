@@ -96,12 +96,11 @@ def test_enabled_strategies_default_to_paper_for_backward_compatibility() -> Non
     assert cfg.shadow_strategies() == []
 
 
-def test_runtime_config_executes_mean_reversion_in_paper_only() -> None:
+def test_runtime_config_keeps_mean_reversion_shadow_only() -> None:
     root = Path(__file__).resolve().parents[1]
     cfg = load_config(root / "config.yaml", root / ".env.example")
 
     assert cfg.strategy.execution_strategies(TradingMode.PAPER_TRADING) == [
-        "MEAN_REVERSION",
         "SQUEEZE_BREAKOUT",
         "SQUEEZE_BREAKOUT_OF_MEASURE",
     ]
@@ -116,6 +115,7 @@ def test_runtime_config_executes_mean_reversion_in_paper_only() -> None:
         "SQUEEZE_BREAKOUT_DYNAMIC",
         "SQUEEZE_BREAKOUT_DYNAMIC_NEUTRAL_RS",
         "SQUEEZE_BREAKOUT_DYNAMIC_UPD",
+        "MEAN_REVERSION",
         "TREND_PULLBACK",
         "LIQUIDITY_SWEEP_REVERSAL",
         "VWAP_REVERSION",
@@ -126,16 +126,16 @@ def test_runtime_config_executes_mean_reversion_in_paper_only() -> None:
         "TREND_BREAKOUT_4H",
     ]
     assert cfg.strategy.shadow_gate_counterfactual_enabled is False
-    assert cfg.strategy.shadow_parallel_lab_enabled is True
+    assert cfg.strategy.shadow_parallel_lab_enabled is False
     assert cfg.strategy.shadow_parallel_lab_cohort == "2026-10-14-mainnet-parallel-lab"
     assert "STRICT" in cfg.strategy.shadow_parallel_lab_arms
     assert "OF_HOSTILE+MISSING_OI" in cfg.strategy.shadow_parallel_lab_arms
-    assert cfg.strategy.shadow_conditional_lab_enabled is True
+    assert cfg.strategy.shadow_conditional_lab_enabled is False
     assert cfg.strategy.shadow_conditional_lab_cohort == "2026-10-14-mainnet-conditional-v1"
     assert cfg.strategy.shadow_conditional_lab_risk_cap_pct == Decimal("0.0020")
     assert cfg.strategy.shadow_conditional_lab_mid_score == Decimal("50")
     assert cfg.strategy.shadow_conditional_lab_high_score == Decimal("70")
-    assert cfg.strategy.shadow_conditional_lab_v2_enabled is True
+    assert cfg.strategy.shadow_conditional_lab_v2_enabled is False
     assert cfg.strategy.shadow_conditional_lab_v2_cohort == "2026-10-14-mainnet-conditional-v2"
     assert cfg.strategy.shadow_conditional_lab_v2_risk_cap_pct == Decimal("0.0020")
     assert cfg.strategy.shadow_conditional_lab_v2_mid_score == Decimal("50")

@@ -17,7 +17,11 @@ from trading_bot.strategy_engine.order_flow import OrderFlowAnnotator
 
 
 def config():
-    return load_config('config.yaml', '.env.example')
+    # Exercise the original control even when admissions are switched off in Paper.
+    cfg = load_config('config.yaml', '.env.example')
+    return replace(cfg, strategy=replace(cfg.strategy, p8_shadow_enabled=True,
+                   shadow_conditional_lab_enabled=True, shadow_conditional_lab_v2_enabled=True,
+                   squeeze_block_counter_trend=False))
 
 
 def signal(source='SQUEEZE_BREAKOUT'):
@@ -170,7 +174,7 @@ def test_api_keeps_new_p8_arms_in_separate_cohorts():
     ("LONG", "RANGE", 5, 2, None),
 ])
 def test_paper_signed_regime(direction, regime, pct, bars, reason):
-    cfg = replace(config().strategy, squeeze_context_gate_enabled=True)
+    cfg = replace(load_config("config.yaml", ".env.example").strategy, squeeze_context_gate_enabled=True)
     assert cfg.squeeze_block_counter_trend
     s = replace(signal(), direction=Direction(direction))
     s.metadata.update(regime=regime, regime_momentum_pct=pct, squeeze_bars_4h=bars)

@@ -99,7 +99,7 @@ strategy:
     SWING: 2.3
   use_funding_filter: true
   max_abs_funding_rate: 0.0008
-  enabled_strategies: ["MEAN_REVERSION", "SQUEEZE_BREAKOUT"]  # SQZ/MR execute; retuned candidates are shadow-only
+  enabled_strategies: ["SQUEEZE_BREAKOUT"]
   strategy_modes:
     SQUEEZE_BREAKOUT: paper
     SQUEEZE_BREAKOUT_OF_MEASURE: paper
@@ -112,7 +112,7 @@ strategy:
     SQUEEZE_BREAKOUT_DYNAMIC: shadow
     SQUEEZE_BREAKOUT_DYNAMIC_NEUTRAL_RS: shadow
     SQUEEZE_BREAKOUT_DYNAMIC_UPD: shadow
-    MEAN_REVERSION: paper
+    MEAN_REVERSION: shadow
     TREND_PULLBACK: shadow
     LIQUIDITY_SWEEP_REVERSAL: shadow
     VWAP_REVERSION: shadow
@@ -163,7 +163,7 @@ strategy:
   # Historical negative expectancy must not freeze research forever. These
   # strategies reopen only in isolated virtual cohorts; paper/live admission,
   # structural safety gates and cooldowns stay unchanged.
-  shadow_revalidation_enabled: true
+  shadow_revalidation_enabled: false
   shadow_revalidation_cohort: "2026-10-14-mainnet-revalidation"
   shadow_revalidation_risk_cap_pct: 0.0025
   shadow_revalidation_strategies:
@@ -189,7 +189,7 @@ strategy:
   # P7-21: every unique pre-context candidate is replayed through a strict
   # control and a fixed matrix of single/pair relaxed policies. All entries are
   # virtual, use identical realistic execution, and cannot reach paper/live.
-  shadow_parallel_lab_enabled: true
+  shadow_parallel_lab_enabled: false
   shadow_parallel_lab_cohort: "2026-10-14-mainnet-parallel-lab"
   shadow_parallel_lab_risk_cap_pct: 0.0025
   shadow_parallel_lab_arms:
@@ -212,17 +212,17 @@ strategy:
   # P7-22: non-overlapping conditional score buckets. Every generated source
   # candidate enters exactly one virtual HIGH/MID/LOW cohort. Paper/live gates
   # are untouched; the score is research evidence, never an execution permit.
-  shadow_conditional_lab_enabled: true
+  shadow_conditional_lab_enabled: false
   shadow_conditional_lab_cohort: "2026-10-14-mainnet-conditional-v1"
   shadow_conditional_lab_risk_cap_pct: 0.0020
   shadow_conditional_lab_high_score: 70
   shadow_conditional_lab_mid_score: 50
   # P7-23: новая SQZ-only калибровка работает параллельно с v1 и набирает
   # только будущую OOS-выборку. Она не имеет права открыть paper/live сделку.
-  shadow_conditional_lab_v2_enabled: true
+  shadow_conditional_lab_v2_enabled: false
   shadow_conditional_lab_v2_cohort: "2026-10-14-mainnet-conditional-v2"
   # P8 uses separate future-only control/observe arms; paper and V1/V2 stay frozen.
-  p8_shadow_enabled: true
+  p8_shadow_enabled: false
   p8_shadow_cohort: "2026-10-14-mainnet-p8-v1"
   p8_shadow_risk_cap_pct: 0.0020
   shadow_conditional_lab_v2_risk_cap_pct: 0.0020
